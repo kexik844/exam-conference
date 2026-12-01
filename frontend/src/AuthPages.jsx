@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { api } from './api';
 import { useAuth } from './auth';
 import { Field, FormError, SubmitButton, useSubmit } from './forms';
+import { maskPhoneInput } from './phone';
 
 export function Brand({ href = '/login' }) {
   return (
@@ -56,7 +57,11 @@ export function RegisterPage() {
         <FormError errors={form.errors} />
         <Field name="full_name" label="ФИО" autoComplete="name" placeholder="Иванов Иван Иванович" errors={form.errors} required />
         <div className="field-row">
-          <Field name="phone" label="Телефон" type="tel" autoComplete="tel" hint="Формат 8(XXX)XXX-XX-XX" placeholder="8(900)123-45-67" errors={form.errors} required />
+          <Field
+            name="phone" label="Телефон" type="tel" inputMode="numeric" autoComplete="tel"
+            hint="Формат 8(XXX)XXX-XX-XX" placeholder="8(900)123-45-67"
+            errors={form.errors} onChange={maskPhoneInput} required
+          />
           <Field name="email" label="Электронная почта" type="email" autoComplete="email" placeholder="name@example.ru" errors={form.errors} required />
         </div>
         <div className="field-row">

@@ -48,7 +48,7 @@ test('пустая регистрация отображает пять ошиб
 test('форма показывает серверные ошибки формата рядом с полями', async ({ page }) => {
   await page.goto('/register');
   await fillRegistration(page, {
-    full_name: 'Ivan Petrov', phone: '+79001234567', email: 'bad',
+    full_name: 'Ivan Petrov', phone: '8900123', email: 'bad',
     username: 'логин123', password: 'Ab1234!',
   });
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click();
@@ -57,6 +57,29 @@ test('форма показывает серверные ошибки форма
   }
   await expect(page.getByText('Используйте только латинские буквы и цифры.')).toBeVisible();
   await expect(page.getByText('Пароль должен содержать не менее 8 символов.')).toBeVisible();
+});
+
+test('маска телефона расставляет знаки и поддерживает редактирование и вставку', async ({ page }) => {
+  await page.goto('/register');
+  const phone = page.getByLabel('Телефон');
+  await phone.pressSequentially('89001234567');
+  await expect(phone).toHaveValue('8(900)123-45-67');
+  await phone.press('Backspace');
+  await expect(phone).toHaveValue('8(900)123-45-6');
+  await phone.pressSequentially('7');
+  await expect(phone).toHaveValue('8(900)123-45-67');
+
+  await phone.evaluate((input) => input.setSelectionRange(7, 8));
+  await phone.pressSequentially('4');
+  await expect(phone).toHaveValue('8(900)143-45-67');
+  await phone.selectText();
+  await phone.press('Backspace');
+  await expect(phone).toHaveValue('');
+
+  await phone.fill('+7 (900) 123-45-67');
+  await expect(phone).toHaveValue('8(900)123-45-67');
+  await phone.fill('9001234567');
+  await expect(phone).toHaveValue('8(900)123-45-67');
 });
 
 test('повторный логин отмечен у поля', async ({ page }) => {
@@ -72,7 +95,7 @@ test('повторный логин отмечен у поля', async ({ page }
 test('регистрация, вход и восстановление сессии после перезагрузки', async ({ page, context }) => {
   const account = newAccount();
   await page.goto('/register');
-  await fillRegistration(page, account);
+  await fillRegistration(page, { ...account, phone: '+7 (900) 123-45-67' });
   await page.getByRole('button', { name: 'Зарегистрироваться' }).click();
   await expect(page.getByRole('status')).toHaveText('Аккаунт создан. Теперь можно войти.');
   await expect(page.getByLabel('Логин')).toHaveValue(account.username);
@@ -85,6 +108,7 @@ test('регистрация, вход и восстановление сесс�
   expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
   await page.reload();
   await expect(page.getByText(account.email)).toBeVisible();
+  await expect(page.getByText(account.phone)).toBeVisible();
 });
 
 test('вход с неверным паролем показывает ошибку', async ({ page }) => {
