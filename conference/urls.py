@@ -1,11 +1,20 @@
 from django.contrib import admin
-from django.urls import include, path
-from django.views.generic import RedirectView
-from rest_framework.authtoken.views import obtain_auth_token
+from django.urls import include, path, re_path
 from rest_framework.permissions import AllowAny
 from rest_framework.routers import APIRootView, DefaultRouter
 
-from bookings.views import BookingViewSet, RegistrationView, RoomViewSet
+from accounts.views import (
+    LoginView,
+    LogoutView,
+    ProfileView,
+    RefreshView,
+    RegistrationView,
+    ResetConfirmView,
+    ResetRequestView,
+    csrf_token,
+)
+from bookings.views import BookingViewSet, RoomViewSet
+from .frontend import frontend_asset, frontend_page
 
 
 class PublicAPIRootView(APIRootView):
@@ -18,10 +27,18 @@ router.register("rooms", RoomViewSet, basename="room")
 router.register("bookings", BookingViewSet, basename="booking")
 
 urlpatterns = [
-    path("", RedirectView.as_view(url="/api/", permanent=False)),
+    re_path(r"^(?:(?:register|login|profile|reset-password)/?)?$", frontend_page, name="frontend"),
+    path("assets/<path:path>", frontend_asset),
     path("admin/", admin.site.urls),
+    path("api/csrf/", csrf_token, name="csrf"),
     path("api/register/", RegistrationView.as_view(), name="register"),
-    path("api/token/", obtain_auth_token, name="token"),
+    path("api/login/", LoginView.as_view(), name="login"),
+    path("api/token/", LoginView.as_view(), name="token"),
+    path("api/token/refresh/", RefreshView.as_view(), name="token-refresh"),
+    path("api/me/", ProfileView.as_view(), name="me"),
+    path("api/logout/", LogoutView.as_view(), name="logout"),
+    path("api/password-reset/request/", ResetRequestView.as_view(), name="reset-request"),
+    path("api/password-reset/confirm/", ResetConfirmView.as_view(), name="reset-confirm"),
     path("api-auth/", include("rest_framework.urls")),
     path("api/", include(router.urls)),
 ]

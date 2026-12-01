@@ -1,0 +1,163 @@
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
+
+const demoUser = { username: 'demo_anna', password: 'ConferenceGuest!28' };
+
+function newAccount() {
+  const username = `visitor${Date.now()}`;
+  return {
+    username,
+    password: 'NewConference!42',
+    full_name: 'Иванов Иван Иванович',
+    phone: '8(900)123-45-67',
+    email: `${username}@example.test`,
+  };
+}
+
+async function fillRegistration(page, account) {
+  await page.getByLabel('ФИО').fill(account.full_name);
+  await page.getByLabel('Телефон').fill(account.phone);
+  await page.getByLabel('Электронная почта').fill(account.email);
+  await page.getByLabel('Логин').fill(account.username);
+  await page.getByLabel('Пароль').fill(account.password);
+}
+
+async function signIn(page, username = demoUser.username, password = demoUser.password) {
+  await page.goto('/login');
+  await page.getByLabel('Логин').fill(username);
+  await page.getByLabel('Пароль').fill(password);
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+}
+
+test('незарегистрированный посетитель перенаправляется на вход и не читает API профиля', async ({ page }) => {
+  await page.goto('/profile');
+  await expect(page).toHaveURL(/\/login$/);
+  await expect(page.getByRole('heading', { name: 'Войти в кабинет' })).toBeVisible();
+  expect((await page.request.get('/api/me/')).status()).toBe(401);
+});
+
+test('пустая регистрация отображает пять ошибок у полей', async ({ page }) => {
+  await page.goto('/register');
+  await page.getByRole('button', { name: 'Зарегистрироваться' }).click();
+  for (const label of ['ФИО', 'Телефон', 'Электронная почта', 'Логин', 'Пароль']) {
+    await expect(page.getByLabel(label)).toHaveAttribute('aria-invalid', 'true');
+  }
+  await expect(page.getByText('Введите ФИО.', { exact: true })).toBeVisible();
+});
+
+test('форма показывает серверные ошибки формата рядом с полями', async ({ page }) => {
+  await page.goto('/register');
+  await fillRegistration(page, {
+    full_name: 'Ivan Petrov', phone: '+79001234567', email: 'bad',
+    username: 'логин123', password: 'Ab1234!',
+  });
+  await page.getByRole('button', { name: 'Зарегистрироваться' }).click();
+  for (const label of ['ФИО', 'Телефон', 'Электронная почта', 'Логин', 'Пароль']) {
+    await expect(page.getByLabel(label)).toHaveAttribute('aria-invalid', 'true');
+  }
+  await expect(page.getByText('Используйте только латинские буквы и цифры.')).toBeVisible();
+  await expect(page.getByText('Пароль должен содержать не менее 8 символов.')).toBeVisible();
+});
+
+test('повторный логин отмечен у поля', async ({ page }) => {
+  const account = newAccount();
+  expect((await page.request.post('/api/register/', { data: account })).status()).toBe(201);
+  await page.goto('/register');
+  await fillRegistration(page, account);
+  await page.getByRole('button', { name: 'Зарегистрироваться' }).click();
+  await expect(page.getByLabel('Логин')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.getByText('Этот логин уже занят.')).toBeVisible();
+});
+
+test('регистрация, вход и восстановление сессии после перезагрузки', async ({ page, context }) => {
+  const account = newAccount();
+  await page.goto('/register');
+  await fillRegistration(page, account);
+  await page.getByRole('button', { name: 'Зарегистрироваться' }).click();
+  await expect(page.getByRole('status')).toHaveText('Аккаунт создан. Теперь можно войти.');
+  await expect(page.getByLabel('Логин')).toHaveValue(account.username);
+  await page.getByLabel('Пароль').fill(account.password);
+  await page.getByRole('button', { name: 'Войти', exact: true }).click();
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole('heading', { name: account.full_name })).toBeVisible();
+  const refreshCookie = (await context.cookies()).find(({ name }) => name === 'conference_refresh');
+  expect(refreshCookie?.httpOnly).toBe(true);
+  expect(await page.evaluate(() => [localStorage.length, sessionStorage.length])).toEqual([0, 0]);
+  await page.reload();
+  await expect(page.getByText(account.email)).toBeVisible();
+});
+
+test('вход с неверным паролем показывает ошибку', async ({ page }) => {
+  await signIn(page, demoUser.username, 'incorrect-password');
+  await expect(page.getByRole('alert')).toHaveText('Неверный логин или пароль.');
+  await expect(page).toHaveURL(/\/login$/);
+});
+
+test('индикатор и блокировка повторной отправки работают', async ({ page }) => {
+  let release;
+  let entered;
+  const waitForRelease = new Promise((resolve) => { release = resolve; });
+  const waitForRequest = new Promise((resolve) => { entered = resolve; });
+  let calls = 0;
+
+  await page.route('**/api/login/', async (route) => {
+    calls += 1;
+    entered();
+    await waitForRelease;
+    await route.continue();
+  });
+  await signIn(page);
+  await waitForRequest;
+  try {
+    await expect(page.getByRole('button', { name: 'Выполняем вход…' })).toBeDisabled();
+    await page.locator('form').dispatchEvent('submit');
+  } finally {
+    release();
+  }
+  await expect(page).toHaveURL(/\/profile$/);
+  expect(calls).toBe(1);
+});
+
+test('после выхода кабинет закрывается и refresh становится недоступным', async ({ page }) => {
+  await signIn(page);
+  await expect(page).toHaveURL(/\/profile$/);
+  await page.getByRole('button', { name: 'Выйти' }).click();
+  await expect(page).toHaveURL(/\/login$/);
+  await page.goto('/profile');
+  await expect(page).toHaveURL(/\/login$/);
+  const csrf = await page.request.get('/api/csrf/');
+  const { csrfToken } = await csrf.json();
+  const refresh = await page.request.post('/api/token/refresh/', { headers: { 'X-CSRFToken': csrfToken } });
+  expect(refresh.status()).toBe(401);
+});
+
+test('новая заявка появляется в кабинете через существующее API', async ({ page }) => {
+  await signIn(page);
+  await expect(page).toHaveURL(/\/profile$/);
+  await expect(page.getByRole('option', { name: /Премьера/ })).toHaveCount(1);
+  const premiere = await page.getByRole('option', { name: /Премьера/ }).getAttribute('value');
+  await page.getByLabel('Помещение').selectOption(premiere);
+  const future = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
+  await page.getByLabel('Дата и время').fill(future);
+  await page.getByLabel('Способ оплаты').selectOption('sbp');
+  await page.getByRole('button', { name: 'Отправить заявку' }).click();
+  await expect(page.getByText('Заявка отправлена.')).toBeVisible();
+  await expect(page.getByRole('listitem').filter({ hasText: /Премьера/ }).first()).toContainText('СБП');
+});
+
+test('навигация между формами и обе формы доступны на небольшом экране', async ({ page }) => {
+  await page.goto('/login');
+  await expect(page.getByRole('heading', { name: 'Войти в кабинет' })).toBeVisible();
+  const capture = process.env.CAPTURE_FORMS_DIR;
+  if (capture) await page.screenshot({ path: join(capture, 'login.png'), fullPage: true });
+
+  await page.getByRole('link', { name: 'Зарегистрироваться' }).click();
+  await expect(page.getByRole('heading', { name: 'Создать аккаунт' })).toBeVisible();
+  if (capture) await page.screenshot({ path: join(capture, 'register.png'), fullPage: true });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole('button', { name: 'Зарегистрироваться' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  await page.getByRole('link', { name: 'Войти', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Войти в кабинет' })).toBeVisible();
+});

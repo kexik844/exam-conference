@@ -1,17 +1,11 @@
-from rest_framework import generics, mixins, permissions, viewsets
+from rest_framework import mixins, permissions, viewsets
 
 from .models import Booking, Room
 from .serializers import (
     BookingSerializer,
-    RegistrationSerializer,
     RoomFilterSerializer,
     RoomSerializer,
 )
-
-
-class RegistrationView(generics.CreateAPIView):
-    permission_classes = [permissions.AllowAny]
-    serializer_class = RegistrationSerializer
 
 
 class RoomViewSet(viewsets.ReadOnlyModelViewSet):

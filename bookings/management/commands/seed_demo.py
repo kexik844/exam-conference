@@ -1,10 +1,13 @@
 from datetime import datetime, time, timedelta
 
 from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Group
 from django.core.management.base import BaseCommand
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.apps import ADMIN_GROUP
+from accounts.models import Profile
 from bookings.models import Booking, Review, Room
 
 
@@ -34,12 +37,21 @@ class Command(BaseCommand):
             admin.set_password("ConferenceAdmin!28")
             admin.save(update_fields=["password"])
 
+        if admin.is_staff:
+            admin.groups.add(Group.objects.get(name=ADMIN_GROUP))
+        self.fill_profile(admin, "Администратор портала", "8(900)123-45-00")
+
         guests = []
-        for username in ("demo_anna", "demo_ilya", "demo_maria"):
+        for username, full_name, phone in (
+            ("demo_anna", "Соколова Анна Олеговна", "8(900)123-45-01"),
+            ("demo_ilya", "Петров Илья Романович", "8(900)123-45-02"),
+            ("demo_maria", "Иванова Мария Игоревна", "8(900)123-45-03"),
+        ):
             user, created = user_model.objects.get_or_create(username=username)
             if created:
                 user.set_password("ConferenceGuest!28")
                 user.save(update_fields=["password"])
+            self.fill_profile(user, full_name, phone)
             guests.append(user)
 
         rooms = []
@@ -75,3 +87,9 @@ class Command(BaseCommand):
                 )
 
         self.stdout.write(self.style.SUCCESS("Демонстрационные данные готовы."))
+
+    def fill_profile(self, user, full_name, phone):
+        if not user.email:
+            user.email = f"{user.username}@example.test"
+            user.save(update_fields=["email"])
+        Profile.objects.get_or_create(user=user, defaults={"full_name": full_name, "phone": phone})

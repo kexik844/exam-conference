@@ -159,14 +159,23 @@ class ConferenceAPITests(APITestCase):
                 self.assertIn("room", response.data)
 
     def test_registration_and_login_allow_api_access(self):
-        credentials = {"username": "new_guest", "password": "GuestConference!52"}
-        registration = self.client.post(reverse("register"), credentials, format="json")
+        credentials = {"username": "newguest", "password": "GuestConference!52"}
+        registration = self.client.post(
+            reverse("register"),
+            {
+                **credentials,
+                "full_name": "Иван Петров",
+                "phone": "8(900)123-45-67",
+                "email": "newguest@example.test",
+            },
+            format="json",
+        )
         self.assertEqual(registration.status_code, status.HTTP_201_CREATED)
         self.assertNotIn("password", registration.data)
 
         login = self.client.post(reverse("token"), credentials, format="json")
         self.assertEqual(login.status_code, status.HTTP_200_OK)
-        self.client.credentials(HTTP_AUTHORIZATION=f"Token {login.data['token']}")
+        self.client.credentials(HTTP_AUTHORIZATION=f"Bearer {login.data['access']}")
         response = self.client.post(self.bookings_url, self.payload, format="json")
 
         self.assertEqual(response.status_code, status.HTTP_201_CREATED)
