@@ -17,6 +17,7 @@ from rest_framework_simplejwt.exceptions import TokenError
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from .authentication import SessionJWTAuthentication, make_access_token
+from .rate_limit import limit_failed_attempts
 from .recovery import confirm_code, request_code
 from .serializers import (
     AccountSerializer, LoginSerializer, RegistrationSerializer,
@@ -47,6 +48,10 @@ class RegistrationView(generics.CreateAPIView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "register"
 
+    @limit_failed_attempts
+    def create(self, request, *args, **kwargs):
+        return super().create(request, *args, **kwargs)
+
 
 @method_decorator(never_cache, name="dispatch")
 class ProfileView(generics.RetrieveAPIView):
@@ -68,6 +73,7 @@ class LoginView(CookieSessionView):
     throttle_classes = [ScopedRateThrottle]
     throttle_scope = "login"
 
+    @limit_failed_attempts
     def post(self, request):
         serializer = LoginSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

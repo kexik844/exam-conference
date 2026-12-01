@@ -25,3 +25,9 @@ class PasswordResetCode(models.Model):
     digest = models.CharField(max_length=128)
     expires_at = models.DateTimeField()
     attempts = models.PositiveSmallIntegerField(default=0)
+
+
+class AuthAttempt(models.Model):
+    key = models.CharField(max_length=64, primary_key=True)
+    failed_attempts = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField(db_index=True)

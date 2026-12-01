@@ -239,3 +239,61 @@ class PasswordResetTests(APITestCase):
     @override_settings(DEBUG=False)
     def test_recovery_is_disabled_outside_debug(self):
         self.assertEqual(self.client.post(reverse("reset-request"), self.identity, format="json").status_code, 404)
+
+
+class AuthRateLimitTests(APITestCase):
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user(username="visitorlimit", password="ConferencePass!57")
+
+    def login(self, password="wrong", url="login", ip="127.0.0.1"):
+        return self.client.post(
+            reverse(url),
+            {"username": self.user.username, "password": password},
+            format="json",
+            REMOTE_ADDR=ip,
+        )
+
+    def register(self, **payload):
+        return self.client.post(reverse("register"), payload, format="json")
+
+    def assert_cooldown(self, response, seconds):
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.data["retry_after"], seconds)
+        self.assertEqual(response["Retry-After"], str(seconds))
+
+    def test_login_alias_shares_cooldown_and_wait_expires(self):
+        now = timezone.now()
+        with patch("accounts.rate_limit.timezone.now", return_value=now):
+            for _ in range(4):
+                self.assertEqual(self.login().status_code, 401)
+            self.assert_cooldown(self.login(url="token"), 60)
+            self.assertEqual(self.login(ip="127.0.0.2").status_code, 401)
+
+        with patch("accounts.rate_limit.timezone.now", return_value=now + timedelta(seconds=20)):
+            self.assert_cooldown(self.login("ConferencePass!57"), 40)
+
+        with patch("accounts.rate_limit.timezone.now", return_value=now + timedelta(seconds=60)):
+            self.assertEqual(self.login("ConferencePass!57").status_code, 200)
+
+    def test_invalid_registration_is_limited_separately(self):
+        for _ in range(4):
+            self.assertEqual(self.register().status_code, 400)
+        self.assert_cooldown(self.register(), 60)
+        self.assert_cooldown(self.register(
+            username="freshvisitor", password="FreshConference!27",
+            full_name="Иван Петров", phone="8(900)123-45-67", email="visitor@example.test",
+        ), 60)
+        self.assertEqual(self.login("ConferencePass!57").status_code, 200)
+
+    def test_success_and_failure_window_reset_counters(self):
+        now = timezone.now()
+        with patch("accounts.rate_limit.timezone.now", return_value=now):
+            for _ in range(4):
+                self.assertEqual(self.login().status_code, 401)
+            self.assertEqual(self.login("ConferencePass!57").status_code, 200)
+            for _ in range(4):
+                self.assertEqual(self.login().status_code, 401)
+
+        with patch("accounts.rate_limit.timezone.now", return_value=now + timedelta(minutes=5)):
+            self.assertEqual(self.login().status_code, 401)

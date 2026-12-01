@@ -49,12 +49,12 @@ export function RegisterPage() {
   const form = useSubmit(async (values) => {
     const account = await api('/register/', { body: values });
     navigate('/login', { state: { username: account.username, registered: true }, replace: true });
-  });
+  }, { trackCooldown: true });
 
   return (
     <AuthLayout title="Создать аккаунт" description="Зарегистрируйтесь, чтобы бронировать помещения и отслеживать заявки.">
       <form className="stack" onSubmit={form.submit} onChange={form.clear} noValidate aria-busy={form.pending}>
-        <FormError errors={form.errors} />
+        <FormError errors={form.errors} cooldown={form.cooldown} />
         <Field name="full_name" label="ФИО" autoComplete="name" placeholder="Иванов Иван Иванович" errors={form.errors} required />
         <div className="field-row">
           <Field
@@ -68,7 +68,7 @@ export function RegisterPage() {
           <Field name="username" label="Логин" autoComplete="username" autoCapitalize="none" hint="От 6 символов, латиница и цифры" errors={form.errors} required />
           <Field name="password" label="Пароль" type="password" autoComplete="new-password" hint="Не менее 8 символов" errors={form.errors} required />
         </div>
-        <SubmitButton pending={form.pending} busyLabel="Создаём аккаунт…">Зарегистрироваться</SubmitButton>
+        <SubmitButton pending={form.pending} blocked={form.cooldown > 0} busyLabel="Создаём аккаунт…">Зарегистрироваться</SubmitButton>
       </form>
       <p className="auth-footer">Уже есть аккаунт? <Link to="/login">Войти</Link></p>
     </AuthLayout>
@@ -78,18 +78,18 @@ export function RegisterPage() {
 export function LoginPage() {
   const auth = useAuth();
   const { state } = useLocation();
-  const form = useSubmit(auth.login);
+  const form = useSubmit(auth.login, { trackCooldown: true });
 
   return (
     <AuthLayout title="Войти в кабинет" description="Введите логин и пароль, чтобы просмотреть заявки или забронировать зал.">
       {state?.registered && <p className="notice success" role="status">Аккаунт создан. Теперь можно войти.</p>}
       {state?.reset && <p className="notice success" role="status">Пароль обновлён. Войдите с новым паролем.</p>}
       <form className="stack" onSubmit={form.submit} onChange={form.clear} noValidate aria-busy={form.pending}>
-        <FormError errors={form.errors} />
+        <FormError errors={form.errors} cooldown={form.cooldown} />
         <Field name="username" label="Логин" autoComplete="username" autoCapitalize="none" defaultValue={state?.username} errors={form.errors} required />
         <Field name="password" label="Пароль" type="password" autoComplete="current-password" errors={form.errors} required />
         <Link className="reset-link" to="/reset-password">Забыли пароль?</Link>
-        <SubmitButton pending={form.pending} busyLabel="Выполняем вход…">Войти</SubmitButton>
+        <SubmitButton pending={form.pending} blocked={form.cooldown > 0} busyLabel="Выполняем вход…">Войти</SubmitButton>
       </form>
       <p className="auth-footer">Впервые на портале? <Link to="/register">Зарегистрироваться</Link></p>
     </AuthLayout>

@@ -1,13 +1,25 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 
-export function useSubmit(action) {
+export function useSubmit(action, { trackCooldown = false } = {}) {
   const lock = useRef(false);
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState({});
+  const [retryAt, setRetryAt] = useState(0);
+  const [cooldown, setCooldown] = useState(0);
+
+  useEffect(() => {
+    if (!retryAt) return undefined;
+    const timer = setInterval(() => {
+      const remaining = Math.max(0, Math.ceil((retryAt - Date.now()) / 1000));
+      setCooldown(remaining);
+      if (!remaining) clearInterval(timer);
+    }, 250);
+    return () => clearInterval(timer);
+  }, [retryAt]);
 
   async function submit(event) {
     event.preventDefault();
-    if (lock.current) return;
+    if (lock.current || Date.now() < retryAt) return;
 
     const form = event.currentTarget;
     const values = Object.fromEntries(new FormData(form));
@@ -18,6 +30,12 @@ export function useSubmit(action) {
     try {
       await action(values, form);
     } catch (error) {
+      if (trackCooldown && error.status === 429 && error.retryAfter > 0) {
+        setRetryAt(Date.now() + error.retryAfter * 1000);
+        setCooldown(Math.ceil(error.retryAfter));
+        return;
+      }
+
       const fields = error.fields || {};
       const firstField = Object.keys(fields).find((key) => form.elements.namedItem(key));
       setErrors(firstField ? fields : {
@@ -36,7 +54,7 @@ export function useSubmit(action) {
     setErrors(({ [name]: previousField, detail, ...other }) => other);
   }
 
-  return { submit, clear, pending, errors };
+  return { submit, clear, pending, errors, cooldown };
 }
 
 export function Field({ name, label, hint, errors = {}, options, ...props }) {
@@ -60,13 +78,22 @@ export function Field({ name, label, hint, errors = {}, options, ...props }) {
   );
 }
 
-export function FormError({ errors }) {
+export function FormError({ errors, cooldown = 0 }) {
+  if (cooldown > 0) {
+    return (
+      <div className="notice error">
+        <p role="alert">Слишком много попыток. Попробуйте позже.</p>
+        <p role="timer">До следующей попытки: {cooldown} сек.</p>
+      </div>
+    );
+  }
+
   return errors.detail && <p className="notice error" role="alert">{errors.detail}</p>;
 }
 
-export function SubmitButton({ pending, busyLabel, children, className = '' }) {
+export function SubmitButton({ pending, busyLabel, children, className = '', blocked = false }) {
   return (
-    <button className={`button primary ${className}`} type="submit" disabled={pending}>
+    <button className={`button primary ${className}`} type="submit" disabled={pending || blocked}>
       {pending && <span className="spinner" aria-hidden="true" />}
       {pending ? busyLabel : children}
     </button>

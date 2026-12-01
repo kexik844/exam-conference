@@ -1,7 +1,8 @@
 export class ApiError extends Error {
-  constructor(status, data = {}) {
+  constructor(status, data = {}, retryAfter) {
     super(data.detail || 'Запрос не выполнен. Попробуйте ещё раз.');
     this.status = status;
+    this.retryAfter = Number(data.retry_after ?? retryAfter);
     this.fields = Object.fromEntries(
       Object.entries(data).filter(([, value]) => Array.isArray(value)),
     );
@@ -22,7 +23,7 @@ export async function api(path, { body, token, csrfToken, method = body ? 'POST'
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => undefined);
-  if (!response.ok) throw new ApiError(response.status, data);
+  if (!response.ok) throw new ApiError(response.status, data, response.headers.get('Retry-After'));
   return data;
 }
 
