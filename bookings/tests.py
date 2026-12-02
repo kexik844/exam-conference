@@ -390,3 +390,14 @@ class ConferenceAPITests(APITestCase):
         self.assertEqual(Review.objects.filter(booking=booking).count(), 1)
         saved.refresh_from_db()
         self.assertEqual(saved.rating, 5)
+
+    def test_booking_end_time_must_fit_supported_datetime_range(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.post(
+            self.bookings_url,
+            {**self.payload, "start_at": "9999-12-31T23:59:00+03:00", "duration_minutes": 60},
+            format="json",
+        )
+
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertIn("start_at", response.data)

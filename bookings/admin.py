@@ -17,11 +17,10 @@ class RoomAdmin(admin.ModelAdmin):
 
 @admin.register(Booking)
 class BookingAdmin(admin.ModelAdmin):
-    list_display = ("id", "room", "user", "start_at", "payment_method", "status")
+    list_display = ("id", "room", "user", "start_at", "duration", "payment_method", "status")
     list_filter = ("status", "payment_method", "room__room_type", "start_at")
     search_fields = ("room__name", "user__username", "user__email")
     list_select_related = ("room", "user")
-    list_editable = ("status",)
 
 
 @admin.register(Review)

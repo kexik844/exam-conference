@@ -2,17 +2,19 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth';
 import { LoginPage, RegisterPage, ResetPage } from './AuthPages';
-import { ProfilePage } from './ProfilePage';
+import { BookingDetailPage, ProfilePage, Portal } from './ProfilePage';
+import { RoomsPage } from './RoomsPage';
 import './style.css';
 
 function GuestOnly({ children }) {
   const { user } = useAuth();
   const { state } = useLocation();
-  const destination = /^\/profile(?:\/bookings\/\d+)?$/.test(state?.from) ? state.from : '/profile';
+  const destination = /^\/(?:profile(?:\/bookings\/\d+)?|rooms|bookings\/\d+)\/?$/.test(state?.from)
+    ? state.from : '/profile';
   return user ? <Navigate to={destination} replace /> : children;
 }
 
-function PrivateProfile() {
+function PrivatePortal() {
   const { user, sessionError, restore } = useAuth();
   const location = useLocation();
 
@@ -24,7 +26,7 @@ function PrivateProfile() {
       </main>
     );
   }
-  return user ? <ProfilePage /> : <Navigate to="/login" state={{ from: location.pathname }} replace />;
+  return user ? <Portal /> : <Navigate to="/login" state={{ from: location.pathname }} replace />;
 }
 
 function App() {
@@ -36,8 +38,12 @@ function App() {
       <Route path="/register" element={<GuestOnly><RegisterPage /></GuestOnly>} />
       <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
       <Route path="/reset-password" element={<GuestOnly><ResetPage /></GuestOnly>} />
-      <Route path="/profile" element={<PrivateProfile />} />
-      <Route path="/profile/bookings/:bookingId" element={<PrivateProfile />} />
+      <Route element={<PrivatePortal />}>
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/rooms" element={<RoomsPage />} />
+        <Route path="/bookings/:id" element={<BookingDetailPage />} />
+        <Route path="/profile/bookings/:id" element={<BookingDetailPage />} />
+      </Route>
       <Route path="*" element={<Navigate to={user ? '/profile' : '/login'} replace />} />
     </Routes>
   );

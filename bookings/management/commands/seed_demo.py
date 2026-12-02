@@ -64,15 +64,17 @@ class Command(BaseCommand):
         first_day = timezone.localdate(admin.date_joined)
         first_slot = timezone.make_aware(datetime.combine(first_day, time(10)))
         payments = list(Booking.Payment.values)
-        for index, day_offset in enumerate((-4, -3, -2, 1, 2, 3, 4, 5, 6, 7, 8, 9)):
+        for index, day_offset in enumerate((-4, -3, -2, 1, 2, 3, 4, 5, 6, 7, 8, 9, -1, 10, 11, 12)):
             if day_offset < 0:
                 status = Booking.Status.COMPLETED
+            elif index == 15:
+                status = Booking.Status.CANCELLED
             elif index < 7:
                 status = Booking.Status.SCHEDULED
             else:
                 status = Booking.Status.NEW
 
-            user = guests[index % len(guests)]
+            user = guests[index % len(guests)] if index < 12 else guests[0]
             room = rooms[index % len(rooms)]
             start_at = first_slot + timedelta(days=day_offset)
             booking = Booking.objects.filter(user=user, room=room, start_at=start_at).first()

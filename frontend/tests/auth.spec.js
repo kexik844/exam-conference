@@ -155,18 +155,93 @@ test('после выхода кабинет закрывается и refresh �
   expect(refresh.status()).toBe(401);
 });
 
-test('новая заявка появляется в кабинете через существующее API', async ({ page }) => {
+async function openBookingForm(page, start = new Date(Date.now() + 30 * 86400_000)) {
+  await page.getByRole('link', { name: 'Новая заявка' }).click();
+  await page.getByRole('button', { name: /Премьера/ }).click();
+  const localStart = new Date(start.getTime() + 3 * 3600_000).toISOString().slice(0, 16);
+  await page.getByLabel('Дата и время').fill(localStart);
+  await page.getByLabel('Способ оплаты').selectOption('sbp');
+  return localStart;
+}
+
+test('бронирование, конфликт времени и отмена заявки без перезагрузки', async ({ page }) => {
   await signIn(page);
   await expect(page).toHaveURL(/\/profile$/);
-  await expect(page.getByRole('option', { name: /Премьера/ })).toHaveCount(1);
-  const premiere = await page.getByRole('option', { name: /Премьера/ }).getAttribute('value');
-  await page.getByLabel('Помещение').selectOption(premiere);
-  const future = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
-  await page.getByLabel('Дата и время').fill(future);
-  await page.getByLabel('Способ оплаты').selectOption('sbp');
+  const start = new Date(Date.now() + 30 * 86400_000);
+  await openBookingForm(page, start);
+  const documentId = await page.evaluate(() => performance.timeOrigin);
   await page.getByRole('button', { name: 'Отправить заявку' }).click();
-  await expect(page.getByText('Заявка отправлена.')).toBeVisible();
+  const created = page.getByRole('link', { name: /Открыть заявку №/ });
+  await expect(created).toBeVisible();
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(documentId);
+  const detailsUrl = await created.getAttribute('href');
   await expect(page.getByRole('listitem').filter({ hasText: /Премьера/ }).first()).toContainText('СБП');
+
+  const overlap = new Date(start.getTime() + 30 * 60_000);
+  const localStart = await openBookingForm(page, overlap);
+  await page.route('**/api/bookings/', (route) => route.abort(), { times: 1 });
+  await page.getByRole('button', { name: 'Отправить заявку' }).click();
+  await expect(page.getByRole('alert')).toHaveText('Сервер недоступен. Повторите попытку.');
+  await page.getByRole('button', { name: 'Отправить заявку' }).click();
+  await expect(page.getByRole('alert')).toContainText('Помещение уже забронировано на это время.');
+  await expect(page.getByLabel('Дата и время')).toHaveValue(localStart);
+  await expect(page.getByLabel('Способ оплаты')).toHaveValue('sbp');
+
+  await page.goto(detailsUrl);
+  await page.getByRole('button', { name: 'Отменить заявку' }).click();
+  await page.getByRole('button', { name: 'Да, отменить' }).click();
+  await expect(page.getByRole('status')).toHaveText('Заявка отменена.');
+  await expect(page.getByText('Отменена', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отменить заявку' })).toHaveCount(0);
+});
+
+test('фильтры, сортировка, пагинация и отзыв в мобильном кабинете', async ({ page, browser }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+  await expect(page.getByRole('heading', { name: 'Мои заявки' })).toBeVisible();
+  await page.getByRole('button', { name: 'Далее' }).click();
+  await expect(page.getByText('Страница 2')).toBeVisible();
+  await page.getByLabel('Статус', { exact: true }).selectOption('completed');
+  await page.getByLabel('Сортировка по дате').selectOption('start_at');
+  await expect(page.locator('.booking-row')).toHaveCount(2);
+  await expect(page.locator('.booking-row').first()).toContainText('★ 5 из 5');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+
+  await page.getByRole('link', { name: 'Новая заявка' }).click();
+  await page.getByRole('button', { name: /Премьера/ }).click();
+  await expect(page.getByRole('link', { name: 'К параметрам брони' })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+  const future = new Date(Date.now() + 45 * 86400_000 + Math.floor(Math.random() * 1440) * 60_000);
+  await page.getByLabel('Дата и время').fill(new Date(future.getTime() + 3 * 3600_000).toISOString().slice(0, 16));
+  await page.getByLabel('Способ оплаты').selectOption('on_site');
+  await page.getByRole('button', { name: 'Отправить заявку' }).click();
+  await page.getByRole('link', { name: /Открыть заявку №/ }).click();
+  const id = /\/bookings\/(\d+)$/.exec(new URL(page.url()).pathname)[1];
+  await expect(page.getByRole('heading', { name: 'Оставить отзыв' })).toHaveCount(0);
+
+  const adminContext = await browser.newContext();
+  try {
+    const admin = await adminContext.newPage();
+    await admin.goto(new URL(`/admin/bookings/booking/${id}/change/`, page.url()).href);
+    await admin.locator('#id_username').fill('demo_admin');
+    await admin.locator('#id_password').fill('ConferenceAdmin!28');
+    await admin.locator('input[type=submit]').click();
+    await admin.locator('#id_status').selectOption('completed');
+    await admin.locator('input[name=_save]').click();
+    await expect(admin).toHaveURL(/\/admin\/bookings\/booking\/$/);
+  } finally {
+    await adminContext.close();
+  }
+
+  await page.reload();
+  await page.getByLabel('Оценка').selectOption('4');
+  await page.getByLabel('Комментарий').fill('Удобный зал для конференции.');
+  await page.getByRole('button', { name: 'Отправить отзыв' }).click();
+  await expect(page.getByRole('status')).toHaveText('Отзыв отправлен.');
+  await expect(page.getByText('★ 4 из 5 · Отзыв оставлен')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Удобный зал для конференции.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0);
 });
 
 test('навигация между формами и обе формы доступны на небольшом экране', async ({ page }) => {
@@ -184,58 +259,6 @@ test('навигация между формами и обе формы дост
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.getByRole('link', { name: 'Войти', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Войти в кабинет' })).toBeVisible();
-});
-
-test('конфликт и сбой сети видны, заявку можно открыть и отменить', async ({ page }) => {
-  await signIn(page);
-  const room = page.getByLabel('Помещение');
-  const bookingDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
-  const submit = page.getByRole('button', { name: 'Отправить заявку' });
-
-  async function fillBooking() {
-    await room.selectOption(await page.getByRole('option', { name: /Диалог/ }).getAttribute('value'));
-    await page.getByLabel('Дата и время').fill(bookingDate);
-    await page.getByLabel('Длительность, мин.').fill('90');
-  }
-
-  await fillBooking();
-  const failBooking = (route) => route.abort();
-  await page.route('**/api/bookings/', failBooking);
-  await submit.click();
-  await expect(page.getByText('Сервер недоступен. Повторите попытку.')).toBeVisible();
-  await page.unroute('**/api/bookings/', failBooking);
-  await submit.click();
-  await expect(page.getByText('Заявка отправлена.')).toBeVisible();
-  await fillBooking();
-  await submit.click();
-  await expect(page.getByText(/Помещение уже забронировано на это время/)).toBeVisible();
-
-  await page.getByRole('link', { name: /Диалог/ }).first().click();
-  await expect(page).toHaveURL(/\/profile\/bookings\/\d+$/);
-  await page.reload();
-  await expect(page.getByText('90 мин.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Отменить заявку' }).click();
-  await expect(page.getByText('Отменена', { exact: true })).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Отменить заявку' })).toHaveCount(0);
-  await page.getByRole('link', { name: '← Мои заявки' }).click();
-  await page.getByLabel('Статус').selectOption('cancelled');
-  await expect(page.getByRole('listitem')).toHaveCount(1);
-  await expect(page.getByRole('listitem')).toContainText('Диалог');
-});
-
-test('отзыв по завершённой заявке виден после отправки и перезагрузки', async ({ page }) => {
-  await signIn(page, 'demo_ilya');
-  await page.getByLabel('Статус').selectOption('completed');
-  await page.getByRole('link', { name: /Кама/ }).click();
-  await page.getByLabel('Оценка').selectOption('4');
-  await page.getByLabel('Отзыв', { exact: true }).fill('Помещение подошло для выступления.');
-  await page.getByRole('button', { name: 'Отправить отзыв' }).click();
-  await expect(page.getByText('Отзыв отправлен · 4/5')).toBeVisible();
-  await page.reload();
-  await expect(page.getByText('Отзыв оставлен · 4/5')).toBeVisible();
-  await expect(page.getByText('Помещение подошло для выступления.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0);
 });
 
 test('после пяти неудачных входов сервер блокирует форму и показывает отсчёт', async ({ page }) => {

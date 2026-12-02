@@ -68,12 +68,10 @@ export function Field({ name, label, hint, errors = {}, options, multiline, ...p
     'aria-describedby': describedBy || undefined,
   };
 
-  const Control = options ? 'select' : multiline ? 'textarea' : 'input';
-
   return (
     <div className="field">
       <label htmlFor={name}>{label}</label>
-      <Control {...attributes}>{options}</Control>
+      {options ? <select {...attributes}>{options}</select> : multiline ? <textarea {...attributes} /> : <input {...attributes} />}
       {error && <span id={`${name}-error`} className="field-error" role="alert">{error}</span>}
       {hint && <span id={`${name}-hint`} className="field-hint">{hint}</span>}
     </div>

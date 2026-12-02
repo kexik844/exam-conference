@@ -1,181 +1,28 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
+import { useCallback, useLayoutEffect, useState } from 'react';
+import { Link, NavLink, Outlet, useLocation, useParams } from 'react-router-dom';
 import { Brand } from './AuthPages';
-import { BookingDetail } from './BookingDetail';
-import { BookingStatus, formatBookingDate, useBookingData } from './bookingData';
-import { api } from './api';
 import { useAuth } from './auth';
+import { bookingDate, bookingTime, useResource } from './bookingData';
 import { Field, FormError, SubmitButton, useSubmit } from './forms';
+import { BackLink, CalendarIcon, ResourceFeedback, StatusTag } from './PortalUi';
+import './portal.css';
 
-async function listRooms(path) {
-  const rooms = [];
-  let page = 1;
-  let next = true;
-  while (next) {
-    const data = await api(`${path}?page=${page}`);
-    rooms.push(...data.results);
-    next = data.next;
-    page += 1;
-  }
-  return rooms;
-}
-
-function BookingForm({ options, onCreated }) {
-  const { withAuth } = useAuth();
-  const rooms = useBookingData('/rooms/', listRooms);
-  const [created, setCreated] = useState(false);
-
-  const form = useSubmit(async (values, element) => {
-    await withAuth('/bookings/', {
-      body: { ...values, start_at: values.start_at ? `${values.start_at}+03:00` : '' },
-    });
-    element.reset();
-    setCreated(true);
-    onCreated();
-  });
-
-  return (
-    <section className="panel" aria-labelledby="create-booking">
-      <h2 id="create-booking">Новая заявка</h2>
-      {rooms.loading && <p role="status">Загружаем помещения…</p>}
-      {rooms.error && (
-        <div className="inline-notice" role="alert">
-          <p>Не удалось загрузить помещения.</p>
-          <button type="button" className="button secondary" onClick={rooms.reload}>Повторить</button>
-        </div>
-      )}
-      {rooms.data?.length === 0 && <p>Нет доступных помещений.</p>}
-      {rooms.data?.length > 0 && (
-        <form className="stack" onSubmit={(event) => { setCreated(false); form.submit(event); }} onChange={form.clear} noValidate aria-busy={form.pending}>
-          {created && <p className="notice success" role="status">Заявка отправлена.</p>}
-          <FormError errors={form.errors} />
-          <Field name="room" label="Помещение" errors={form.errors} defaultValue="" required options={
-            <>
-              <option value="" disabled>Выберите помещение</option>
-              {rooms.data.map((room) => <option value={room.id} key={room.id}>{room.name} · до {room.capacity} мест</option>)}
-            </>
-          } />
-          <Field name="start_at" label="Дата и время" type="datetime-local" hint="Московское время" errors={form.errors} required />
-          <Field
-            name="duration_minutes" label="Длительность, мин." type="number" min={1}
-            max={options.max_duration_minutes} defaultValue={options.default_duration_minutes}
-            errors={form.errors} required
-          />
-          <Field name="payment_method" label="Способ оплаты" errors={form.errors} required options={
-            options.payment_methods.map(({ value, label }) => <option key={value} value={value}>{label}</option>)
-          } />
-          <SubmitButton pending={form.pending} busyLabel="Отправляем заявку…">Отправить заявку</SubmitButton>
-        </form>
-      )}
-    </section>
-  );
-}
-
-function MyBookings() {
-  const { withAuth } = useAuth();
-  const [page, setPage] = useState(1);
-  const [status, setStatus] = useState('');
-  const [ordering, setOrdering] = useState('-created_at');
-  const options = useBookingData('/bookings/options/', withAuth);
-  const params = new URLSearchParams({ page, ordering });
-  if (status) params.set('status', status);
-  const bookings = useBookingData(`/bookings/?${params}`, withAuth);
-
-  function refreshAfterCreate() {
-    setStatus('');
-    setOrdering('-created_at');
-    setPage(1);
-    bookings.reload();
-  }
-
-  return (
-    <div className="profile-grid">
-      <section aria-labelledby="booking-list" className="panel">
-        <h2 id="booking-list">Мои заявки</h2>
-        <div className="booking-filters">
-          {options.data && (
-            <Field name="booking-status" label="Статус" value={status} onChange={(event) => {
-              setStatus(event.target.value);
-              setPage(1);
-            }} options={
-              <>
-                <option value="">Все статусы</option>
-                {options.data.statuses.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-              </>
-            } />
-          )}
-          <Field name="booking-ordering" label="Сортировка" value={ordering} onChange={(event) => {
-            setOrdering(event.target.value);
-            setPage(1);
-          }} options={
-            <>
-              <option value="-created_at">Сначала новые заявки</option>
-              <option value="start_at">По дате начала ↑</option>
-              <option value="-start_at">По дате начала ↓</option>
-            </>
-          } />
-        </div>
-        {bookings.loading && <p role="status">Загружаем заявки…</p>}
-        {bookings.error && (
-          <div className="inline-notice" role="alert">
-            <p>Не удалось загрузить заявки.</p>
-            <button type="button" className="button secondary" onClick={bookings.reload}>Повторить</button>
-          </div>
-        )}
-        {bookings.data && (
-          <>
-            {bookings.data.results.length ? (
-              <ul className="booking-list">
-                {bookings.data.results.map((booking) => (
-                  <li key={booking.id}>
-                    <div>
-                      <Link className="booking-link" to={`/profile/bookings/${booking.id}`}>
-                        {booking.room_name}
-                      </Link>
-                      <small>{formatBookingDate(booking.start_at)} · {booking.payment_method_label}</small>
-                    </div>
-                    <div className="booking-indicators">
-                      <BookingStatus booking={booking} />
-                      {booking.review && <span className="review-result">Отзыв · {booking.review.rating}/5</span>}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            ) : <p className="empty-message">{status ? 'Заявок с этим статусом нет.' : 'Заявок пока нет.'}</p>}
-            {(bookings.data.previous || bookings.data.next) && (
-              <nav className="pagination" aria-label="Страницы заявок">
-                <button className="button secondary" type="button" disabled={!bookings.data.previous} onClick={() => setPage(page - 1)}>Назад</button>
-                <span>Страница {page}</span>
-                <button className="button secondary" type="button" disabled={!bookings.data.next} onClick={() => setPage(page + 1)}>Далее</button>
-              </nav>
-            )}
-          </>
-        )}
-      </section>
-      {options.loading && <p role="status">Загружаем параметры бронирования…</p>}
-      {options.error && (
-        <section className="panel inline-notice" role="alert">
-          <p>Не удалось загрузить параметры бронирования.</p>
-          <button type="button" className="button secondary" onClick={options.reload}>Повторить</button>
-        </section>
-      )}
-      {options.data && <BookingForm options={options.data} onCreated={refreshAfterCreate} />}
-    </div>
-  );
-}
-
-export function ProfilePage() {
+export function Portal() {
   const { user, logout } = useAuth();
-  const { bookingId } = useParams();
   const signOut = useSubmit(logout);
-
+  const { pathname } = useLocation();
+  useLayoutEffect(() => { window.scrollTo(0, 0); }, [pathname]);
   return (
-    <div className="profile-layout">
-      <header className="profile-header">
-        <div className="profile-nav">
+    <div className="portal">
+      <header className="portal-header">
+        <div className="portal-nav">
           <Brand href="/profile" />
-          <div className="nav-actions">
-            {user.role === 'admin' && <a className="admin-link" href="/admin/">Администрирование</a>}
+          <nav aria-label="Личный кабинет" className="portal-tabs">
+            <NavLink to="/profile">Мои заявки</NavLink>
+            <NavLink to="/rooms">Помещения</NavLink>
+          </nav>
+          <div className="portal-actions">
+            {user.role === 'admin' && <a href="/admin/">Администрирование</a>}
             <form onSubmit={signOut.submit}>
               <button type="submit" className="button secondary" disabled={signOut.pending}>
                 {signOut.pending ? 'Выходим…' : 'Выйти'}
@@ -184,22 +31,233 @@ export function ProfilePage() {
           </div>
         </div>
       </header>
-
-      <main className="profile-main">
+      <main className="portal-main">
         <FormError errors={signOut.errors} />
-        <div className="profile-top">
-          <div>
-            <p className="profile-kicker">{user.role === 'admin' ? 'Администратор' : 'Личный кабинет'}</p>
-            <h1>{user.full_name || user.username}</h1>
-          </div>
-          <dl className="account-details">
-            <div><dt>Логин</dt><dd>{user.username}</dd></div>
-            {user.email && <div><dt>Почта</dt><dd>{user.email}</dd></div>}
-            {user.phone && <div><dt>Телефон</dt><dd>{user.phone}</dd></div>}
-          </dl>
-        </div>
-        {bookingId ? <BookingDetail key={bookingId} id={bookingId} /> : <MyBookings />}
+        <Outlet />
       </main>
+    </div>
+  );
+}
+
+function AccountCard({ user }) {
+  const name = user.full_name || user.username;
+  const initials = name.trim().split(/\s+/).slice(0, 2).map((part) => part[0]).join('').toUpperCase();
+  return (
+    <aside className="account-card" aria-label="Профиль">
+      <div className="account-title"><span className="initials" aria-hidden="true">{initials}</span><span>Профиль</span></div>
+      <h2>{name}</h2>
+      <dl>
+        <div><dt>Логин</dt><dd>{user.username}</dd></div>
+        {user.email && <div><dt>Почта</dt><dd>{user.email}</dd></div>}
+        {user.phone && <div><dt>Телефон</dt><dd>{user.phone}</dd></div>}
+      </dl>
+    </aside>
+  );
+}
+
+function BookingRow({ booking }) {
+  return (
+    <li>
+      <Link to={`/bookings/${booking.id}`} className="booking-row">
+        <span className="row-icon"><CalendarIcon /></span>
+        <span className="row-room">
+          <strong>{booking.room_name}</strong>
+          <small>Заявка №{booking.id} · {booking.payment_method_label}</small>
+        </span>
+        <span className="row-date">
+          <strong>{bookingDate(booking.start_at)}</strong>
+          <small>{bookingTime(booking.start_at)} МСК</small>
+        </span>
+        <span className="row-status">
+          <StatusTag booking={booking} />
+          {booking.review && <small className="review-indicator">★ {booking.review.rating} из 5</small>}
+        </span>
+        <span className="row-arrow" aria-hidden="true" />
+      </Link>
+    </li>
+  );
+}
+
+export function ProfilePage() {
+  const { user, withAuth } = useAuth();
+  const { state } = useLocation();
+  const [page, setPage] = useState(1);
+  const [status, setStatus] = useState('');
+  const [ordering, setOrdering] = useState('-created_at');
+  const getOptions = useCallback(() => withAuth('/bookings/options/'), [withAuth]);
+  const getBookings = useCallback(() => {
+    const params = new URLSearchParams({ ordering, page });
+    if (status) params.set('status', status);
+    return withAuth(`/bookings/?${params}`);
+  }, [ordering, page, status, withAuth]);
+  const options = useResource(getOptions);
+  const bookings = useResource(getBookings);
+
+  return (
+    <>
+      <section className="portal-hero" aria-labelledby="profile-title">
+        <div className="hero-copy">
+          <h1 id="profile-title">Мои заявки</h1>
+          <p>Заявку можно отменить до подтверждения.</p>
+          <Link className="button hero-button" to="/rooms"><span aria-hidden="true">+</span> Новая заявка</Link>
+        </div>
+      </section>
+      {state?.created && <p className="notice success portal-notice" role="status">Заявка отправлена. <Link to={`/bookings/${state.created}`}>Открыть заявку №{state.created}</Link></p>}
+      <div className="workspace-grid">
+        <section className="booking-section" aria-labelledby="booking-list">
+          <div className="section-bar">
+            <h2 id="booking-list">Бронирования {bookings.data && <span className="booking-count">{bookings.data.count}</span>}</h2>
+            <div className="booking-filters">
+              <select aria-label="Статус" value={status} disabled={!options.data} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+                <option value="">Все статусы</option>
+                {options.data?.statuses.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+              </select>
+              <select aria-label="Сортировка по дате" value={ordering} onChange={(event) => { setOrdering(event.target.value); setPage(1); }}>
+                <option value="-created_at">Сначала новые заявки</option>
+                <option value="-start_at">Поздние даты</option>
+                <option value="start_at">Ранние даты</option>
+              </select>
+            </div>
+          </div>
+          {options.error && <ResourceFeedback resource={options} error="Не удалось загрузить список статусов." />}
+          <ResourceFeedback resource={bookings} loading="Загружаем заявки…" error="Не удалось загрузить заявки." />
+          {bookings.data?.results.length > 0 && (
+            <>
+              <div className="booking-table-head" aria-hidden="true"><span>Помещение</span><span>Дата и время</span><span>Статус</span></div>
+              <ul className="booking-rows">{bookings.data.results.map((booking) => <BookingRow key={booking.id} booking={booking} />)}</ul>
+            </>
+          )}
+          {bookings.data && !bookings.data.results.length && (
+            <div className="resource-message empty-bookings">
+              <CalendarIcon />
+              <p>{status ? 'Заявок с таким статусом пока нет.' : 'У вас пока нет заявок.'}</p>
+              <Link to="/rooms">Выбрать помещение →</Link>
+            </div>
+          )}
+          {(bookings.data?.previous || bookings.data?.next) && (
+            <nav className="pagination" aria-label="Страницы заявок">
+              <button className="button secondary" type="button" disabled={!bookings.data.previous} onClick={() => setPage(page - 1)}>Назад</button>
+              <span>Страница {page}</span>
+              <button className="button secondary" type="button" disabled={!bookings.data.next} onClick={() => setPage(page + 1)}>Далее</button>
+            </nav>
+          )}
+        </section>
+        <AccountCard user={user} />
+      </div>
+    </>
+  );
+}
+
+function ReviewForm({ onSend }) {
+  const form = useSubmit(onSend);
+  return (
+    <form className="stack" onSubmit={form.submit} onChange={form.clear}>
+      <FormError errors={form.errors} />
+      <Field name="rating" label="Оценка" errors={form.errors} required defaultValue="" options={
+        <>
+          <option value="" disabled>Выберите оценку от 1 до 5</option>
+          {[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} из 5</option>)}
+        </>
+      } />
+      <Field name="text" label="Комментарий" errors={form.errors} multiline rows={4} maxLength={2000}
+        placeholder="Расскажите, как прошло мероприятие" required />
+      <SubmitButton pending={form.pending} busyLabel="Отправляем отзыв…">Отправить отзыв</SubmitButton>
+    </form>
+  );
+}
+
+function BookingDetails({ initialBooking }) {
+  const { withAuth } = useAuth();
+  const [booking, setBooking] = useState(initialBooking);
+  const [confirming, setConfirming] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const cancel = useSubmit(async () => {
+    try {
+      setBooking(await withAuth(`/bookings/${booking.id}/cancel/`, { method: 'POST' }));
+      setConfirming(false);
+      setFeedback('Заявка отменена.');
+    } catch (error) {
+      if (error.status === 409) {
+        setBooking(await withAuth(`/bookings/${booking.id}/`));
+        setConfirming(false);
+        setFeedback(error.message);
+        return;
+      }
+      throw error;
+    }
+  });
+
+  async function sendReview(values) {
+    try {
+      const review = await withAuth(`/bookings/${booking.id}/review/`, { body: values });
+      setBooking((current) => ({ ...current, review }));
+      setFeedback('Отзыв отправлен.');
+    } catch (error) {
+      if (error.status === 409) {
+        setBooking(await withAuth(`/bookings/${booking.id}/`));
+        setFeedback(error.message);
+        return;
+      }
+      throw error;
+    }
+  }
+
+  return (
+    <>
+      <div className="detail-heading">
+        <p>Заявка №{booking.id}</p>
+        <h1>{booking.room_name}</h1>
+        <div className="detail-status">
+          <StatusTag booking={booking} />
+          {booking.review && <span className="review-indicator">★ {booking.review.rating} из 5 · Отзыв оставлен</span>}
+          {feedback && <span role="status">{feedback}</span>}
+        </div>
+      </div>
+      <div className="workspace-grid detail-grid">
+        <section className="detail-card" aria-labelledby="event-details">
+          <h2 id="event-details">Детали мероприятия</h2>
+          <dl className="event-facts">
+            <div><dt>Дата</dt><dd>{bookingDate(booking.start_at)}</dd></div>
+            <div><dt>Начало</dt><dd>{bookingTime(booking.start_at)} МСК</dd></div>
+            <div><dt>Длительность</dt><dd>{booking.duration_minutes} мин.</dd></div>
+            <div><dt>Способ оплаты</dt><dd>{booking.payment_method_label}</dd></div>
+          </dl>
+          {booking.status === 'new' && (
+            confirming ? (
+              <form className="cancel-form" onSubmit={cancel.submit}>
+                <p>Отменить заявку и освободить время?</p>
+                <FormError errors={cancel.errors} />
+                <div>
+                  <button type="submit" className="button danger-button" disabled={cancel.pending}>{cancel.pending ? 'Отменяем…' : 'Да, отменить'}</button>
+                  <button type="button" className="button secondary" disabled={cancel.pending} onClick={() => setConfirming(false)}>Оставить заявку</button>
+                </div>
+              </form>
+            ) : <button type="button" className="button danger-button" onClick={() => setConfirming(true)}>Отменить заявку</button>
+          )}
+        </section>
+        {(booking.status === 'completed' || booking.review) && (
+          <section className="detail-card review-card" aria-labelledby="event-review">
+            <h2 id="event-review">{booking.review ? 'Ваш отзыв' : 'Оставить отзыв'}</h2>
+            {booking.review ? <p className="review-text">{booking.review.text}</p> : <ReviewForm onSend={sendReview} />}
+          </section>
+        )}
+      </div>
+    </>
+  );
+}
+
+export function BookingDetailPage() {
+  const { id } = useParams();
+  const { withAuth } = useAuth();
+  const getBooking = useCallback(() => withAuth(`/bookings/${id}/`), [id, withAuth]);
+  const booking = useResource(getBooking);
+  return (
+    <div className="detail-page">
+      <BackLink to="/profile">Мои заявки</BackLink>
+      {booking.error?.status === 404
+        ? <p className="resource-message" role="alert">Заявка не найдена.</p>
+        : <ResourceFeedback resource={booking} loading="Загружаем заявку…" error="Не удалось загрузить заявку." />}
+      {booking.data && <BookingDetails key={booking.data.id} initialBooking={booking.data} />}
     </div>
   );
 }
