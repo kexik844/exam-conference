@@ -165,7 +165,7 @@ h1, h2, p { margin: 0; }
 }
 .field { min-width: 0; display: grid; align-content: start; gap: 6px; }
 .field label { color: var(--ink); font-size: 14px; font-weight: 670; }
-.field input, .field select {
+.field input, .field select, .field textarea {
   width: 100%;
   min-width: 0;
   min-height: 48px;
@@ -177,8 +177,8 @@ h1, h2, p { margin: 0; }
   outline: none;
 }
 .field input::placeholder { color: #6b7064; opacity: 1; }
-.field input:focus, .field select:focus { border-color: #5b7737; box-shadow: 0 0 0 3px #739b3328; }
-.field input[aria-invalid], .field select[aria-invalid] { border-color: #b34a42; }
+.field input:focus, .field select:focus, .field textarea:focus { border-color: #5b7737; box-shadow: 0 0 0 3px #739b3328; }
+.field input[aria-invalid], .field select[aria-invalid], .field textarea[aria-invalid] { border-color: #b34a42; }
 .field-hint, .field-error { font-size: 12.5px; line-height: 1.42; }
 .field-hint, .reset-link { color: var(--muted); }
 .field-error { color: var(--error); }
@@ -264,3 +264,23 @@ h1, h2, p { margin: 0; }
   .booking-list li { flex-wrap: wrap; }
 }
 @media (prefers-reduced-motion: reduce) { .spinner { animation: none; } }
+
+.booking-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.booking-filters .field { flex: 1 1 160px; }
+.booking-link { color: var(--link); font-weight: 720; }
+.booking-indicators, .booking-detail-summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.booking-detail-summary h3 { margin: 0 6px 0 0; }
+.status-tag.cancelled { background: #f1e7e5; color: #763a34; }
+.review-result { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.booking-detail { max-width: 720px; }
+.booking-detail > a { display: inline-block; margin-bottom: 16px; }
+.booking-detail .account-details { margin-bottom: 16px; }
+.booking-detail .stack { max-width: 440px; }
+.review-form h3 { margin: 0; }
+.review-text { white-space: pre-wrap; overflow-wrap: anywhere; }
+.field textarea { font: inherit; resize: vertical; }

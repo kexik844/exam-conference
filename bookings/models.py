@@ -1,4 +1,7 @@
+from datetime import timedelta
+
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 
@@ -25,6 +28,16 @@ class Room(models.Model):
         return self.name
 
 
+class BookingQuerySet(models.QuerySet):
+    def overlapping(self, room_id, start_at, duration):
+        return (
+            self.filter(room_id=room_id, start_at__lt=start_at + duration)
+            .exclude(status=Booking.Status.CANCELLED)
+            .alias(end_at=models.F("start_at") + models.F("duration"))
+            .filter(end_at__gt=start_at)
+        )
+
+
 class Booking(models.Model):
     class Payment(models.TextChoices):
         ON_SITE = "on_site", "На месте"
@@ -34,6 +47,11 @@ class Booking(models.Model):
         NEW = "new", "Новая"
         SCHEDULED = "scheduled", "Мероприятие назначено"
         COMPLETED = "completed", "Завершено"
+        CANCELLED = "cancelled", "Отменена"
+
+    DEFAULT_DURATION = timedelta(hours=1)
+    MAX_DURATION_MINUTES = 24 * 60
+    objects = BookingQuerySet.as_manager()
 
     room = models.ForeignKey(
         Room, on_delete=models.PROTECT, related_name="bookings", verbose_name="помещение"
@@ -45,6 +63,14 @@ class Booking(models.Model):
         verbose_name="заявитель",
     )
     start_at = models.DateTimeField("начало мероприятия")
+    duration = models.DurationField(
+        "длительность",
+        default=DEFAULT_DURATION,
+        validators=[
+            MinValueValidator(timedelta(minutes=1)),
+            MaxValueValidator(timedelta(minutes=MAX_DURATION_MINUTES)),
+        ],
+    )
     payment_method = models.CharField("способ оплаты", max_length=16, choices=Payment.choices)
     status = models.CharField(
         "статус", max_length=16, choices=Status.choices, default=Status.NEW
@@ -55,6 +81,19 @@ class Booking(models.Model):
         ordering = ["-created_at", "-pk"]
         verbose_name = "заявка"
         verbose_name_plural = "заявки"
+        indexes = [models.Index(fields=["room", "start_at"], name="booking_room_start_idx")]
+
+    def clean(self):
+        if not (self.room_id and self.start_at and self.duration):
+            return
+        if self.status == self.Status.CANCELLED:
+            return
+        try:
+            conflicts = Booking.objects.overlapping(self.room_id, self.start_at, self.duration)
+        except OverflowError as error:
+            raise ValidationError("Дата окончания выходит за пределы допустимого диапазона.") from error
+        if conflicts.exclude(pk=self.pk).exists():
+            raise ValidationError("Помещение уже забронировано на это время.")
 
     def __str__(self):
         return f"Заявка №{self.pk} · {self.room}"
@@ -84,6 +123,16 @@ class Review(models.Model):
                 name="review_rating_1_to_5",
             ),
         ]
+
+    def clean(self):
+        if not self.booking_id:
+            return
+        if self.author_id != self.booking.user_id:
+            raise ValidationError("Отзыв может оставить только владелец заявки.")
+        if self.booking.status != Booking.Status.COMPLETED:
+            raise ValidationError("Отзыв доступен только по завершённой заявке.")
+        if Review.objects.filter(booking=self.booking).exclude(pk=self.pk).exists():
+            raise ValidationError("По этой заявке уже оставлен отзыв.")
 
     def __str__(self):
         return f"Отзыв №{self.pk} · {self.rating}/5"

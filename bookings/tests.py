@@ -6,7 +6,7 @@ from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
-from .models import Booking, Room
+from .models import Booking, Review, Room
 
 
 class ConferenceAPITests(APITestCase):
@@ -22,9 +22,9 @@ class ConferenceAPITests(APITestCase):
             name="На ремонте", room_type="cinema", capacity=90, is_active=False
         )
         cls.future = timezone.now() + timedelta(days=2)
-        for user in (cls.user, cls.other):
+        for user, room in ((cls.user, cls.room), (cls.other, cls.large)):
             Booking.objects.create(
-                user=user, room=cls.room, start_at=cls.future, payment_method="sbp"
+                user=user, room=room, start_at=cls.future, payment_method="sbp"
             )
 
     def setUp(self):
@@ -32,7 +32,7 @@ class ConferenceAPITests(APITestCase):
         self.bookings_url = reverse("booking-list")
         self.payload = {
             "room": self.room.pk,
-            "start_at": self.future.isoformat(),
+            "start_at": (self.future + timedelta(hours=2)).isoformat(),
             "payment_method": "on_site",
         }
 
@@ -103,6 +103,7 @@ class ConferenceAPITests(APITestCase):
         self.assertEqual(booking.user, self.user)
         self.assertEqual(booking.status, Booking.Status.NEW)
         self.assertEqual(response.data["status_label"], "Новая")
+        self.assertEqual(response.data["duration_minutes"], 60)
 
     def test_booking_list_and_detail_are_limited_to_owner(self):
         self.client.force_authenticate(self.user)
@@ -194,6 +195,7 @@ class ConferenceAPITests(APITestCase):
                 "user": self.user.pk,
                 "start_at_0": "2027-12-10",
                 "start_at_1": "14:30:00",
+                "duration": "01:00:00",
                 "payment_method": booking.payment_method,
                 "status": Booking.Status.SCHEDULED,
                 "_save": "1",
@@ -206,3 +208,185 @@ class ConferenceAPITests(APITestCase):
         response = self.client.get(reverse("booking-detail", args=[booking.pk]))
 
         self.assertEqual(response.data["status_label"], "Мероприятие назначено")
+
+    def test_booking_options_equal_model_choices(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.get(reverse("booking-options"))
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(
+            [option["value"] for option in response.data["payment_methods"]],
+            list(Booking.Payment.values),
+        )
+
+    def test_exact_slot_conflicts_even_for_another_user(self):
+        self.client.force_authenticate(self.other)
+        response = self.client.post(
+            self.bookings_url, {**self.payload, "start_at": self.future.isoformat()}, format="json"
+        )
+        self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+
+    def test_partial_overlaps_on_both_sides_and_full_containment_are_rejected(self):
+        self.client.force_authenticate(self.user)
+        for offset, duration in ((-30, 45), (30, 60), (-30, 120), (10, 10)):
+            with self.subTest(offset=offset, duration=duration):
+                response = self.client.post(self.bookings_url, {
+                    **self.payload,
+                    "start_at": (self.future + timedelta(minutes=offset)).isoformat(),
+                    "duration_minutes": duration,
+                }, format="json")
+                self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+
+    def test_back_to_back_bookings_are_allowed(self):
+        self.client.force_authenticate(self.user)
+        for offset, duration in ((-30, 30), (60, 120)):
+            with self.subTest(offset=offset, duration=duration):
+                response = self.client.post(self.bookings_url, {
+                    **self.payload,
+                    "start_at": (self.future + timedelta(minutes=offset)).isoformat(),
+                    "duration_minutes": duration,
+                }, format="json")
+                self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+                self.assertEqual(response.data["duration_minutes"], duration)
+
+    def test_same_time_in_another_room_is_allowed(self):
+        self.client.force_authenticate(self.user)
+        room = Room.objects.create(name="Зал 2", room_type="cinema", capacity=8)
+        response = self.client.post(self.bookings_url, {
+            **self.payload, "room": room.pk, "start_at": self.future.isoformat(),
+        }, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+
+    def test_invalid_duration_is_rejected(self):
+        self.client.force_authenticate(self.user)
+        for duration in (0, 1441, 1.5, 10**20):
+            with self.subTest(duration=duration):
+                response = self.client.post(
+                    self.bookings_url, {**self.payload, "duration_minutes": duration}, format="json"
+                )
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertIn("duration_minutes", response.data)
+
+    def test_cancel_new_booking_and_reuse_slot(self):
+        self.client.force_authenticate(self.user)
+        booking = Booking.objects.get(user=self.user)
+        url = reverse("booking-cancel", args=[booking.pk])
+        response = self.client.post(url)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
+        self.assertEqual(response.data["status"], Booking.Status.CANCELLED)
+        self.assertEqual(self.client.post(url).status_code, status.HTTP_409_CONFLICT)
+
+        replacement = self.client.post(
+            self.bookings_url, {**self.payload, "start_at": self.future.isoformat()}, format="json"
+        )
+        self.assertEqual(replacement.status_code, status.HTTP_201_CREATED)
+
+    def test_cannot_cancel_scheduled_completed_or_foreign_booking(self):
+        self.client.force_authenticate(self.user)
+        booking = Booking.objects.get(user=self.user)
+        for booking_status in (Booking.Status.SCHEDULED, Booking.Status.COMPLETED):
+            booking.status = booking_status
+            booking.save(update_fields=["status"])
+            response = self.client.post(reverse("booking-cancel", args=[booking.pk]))
+            self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+            booking.refresh_from_db()
+            self.assertEqual(booking.status, booking_status)
+
+        foreign = Booking.objects.get(user=self.other)
+        self.assertEqual(
+            self.client.post(reverse("booking-cancel", args=[foreign.pk])).status_code,
+            status.HTTP_404_NOT_FOUND,
+        )
+
+    def test_list_filters_and_sorts_only_own_bookings(self):
+        self.client.force_authenticate(self.user)
+        own = Booking.objects.get(user=self.user)
+        older = Booking.objects.create(
+            user=self.user, room=self.room, start_at=self.future - timedelta(days=1),
+            payment_method="sbp",
+        )
+        Booking.objects.create(
+            user=self.user, room=self.room, start_at=self.future + timedelta(days=1),
+            payment_method="sbp", status=Booking.Status.SCHEDULED,
+        )
+        for ordering, expected in (("start_at", [older.pk, own.pk]), ("-start_at", [own.pk, older.pk])):
+            with self.subTest(ordering=ordering):
+                response = self.client.get(self.bookings_url, {"status": "new", "ordering": ordering})
+                self.assertEqual(response.status_code, status.HTTP_200_OK)
+                self.assertEqual([row["id"] for row in response.data["results"]], expected)
+
+    def test_list_keeps_pagination_with_filter(self):
+        self.client.force_authenticate(self.user)
+        last_booking = None
+        for offset in range(1, 7):
+            last_booking = Booking.objects.create(
+                user=self.user, room=self.room, start_at=self.future + timedelta(days=offset),
+                payment_method="sbp",
+            )
+        response = self.client.get(self.bookings_url, {"status": "new", "ordering": "start_at", "page": 2})
+        self.assertEqual(response.data["count"], 7)
+        self.assertEqual([row["id"] for row in response.data["results"]], [last_booking.pk])
+
+    def test_list_rejects_unknown_status_and_ordering(self):
+        self.client.force_authenticate(self.user)
+        response = self.client.get(self.bookings_url, {"status": "unknown", "ordering": "user"})
+        self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+        self.assertEqual(set(response.data), {"status", "ordering"})
+
+    def test_review_is_forbidden_until_booking_is_completed(self):
+        self.client.force_authenticate(self.user)
+        booking = Booking.objects.get(user=self.user)
+        url = reverse("booking-review", args=[booking.pk])
+        for booking_status in (Booking.Status.NEW, Booking.Status.SCHEDULED, Booking.Status.CANCELLED):
+            booking.status = booking_status
+            booking.save(update_fields=["status"])
+            response = self.client.post(url, {"rating": 5, "text": "Отличный зал."}, format="json")
+            self.assertEqual(response.status_code, status.HTTP_409_CONFLICT)
+        self.assertFalse(Review.objects.filter(booking=booking).exists())
+
+    def test_review_for_foreign_completed_booking_is_hidden(self):
+        self.client.force_authenticate(self.user)
+        booking = Booking.objects.get(user=self.other)
+        booking.status = Booking.Status.COMPLETED
+        booking.save(update_fields=["status"])
+        response = self.client.post(
+            reverse("booking-review", args=[booking.pk]),
+            {"rating": 5, "text": "Отличный зал."}, format="json",
+        )
+        self.assertEqual(response.status_code, status.HTTP_404_NOT_FOUND)
+        self.assertFalse(Review.objects.filter(booking=booking).exists())
+
+    def test_review_rejects_invalid_rating_and_blank_text(self):
+        self.client.force_authenticate(self.user)
+        booking = Booking.objects.get(user=self.user)
+        booking.status = Booking.Status.COMPLETED
+        booking.save(update_fields=["status"])
+        url = reverse("booking-review", args=[booking.pk])
+        for rating in (0, 6, 1.5):
+            with self.subTest(rating=rating):
+                response = self.client.post(url, {"rating": rating, "text": "  "}, format="json")
+                self.assertEqual(response.status_code, status.HTTP_400_BAD_REQUEST)
+                self.assertEqual(set(response.data), {"rating", "text"})
+
+    def test_owner_can_leave_one_review_visible_in_detail_and_list(self):
+        self.client.force_authenticate(self.user)
+        booking = Booking.objects.get(user=self.user)
+        foreign = Booking.objects.get(user=self.other)
+        booking.status = Booking.Status.COMPLETED
+        booking.save(update_fields=["status"])
+        url = reverse("booking-review", args=[booking.pk])
+        payload = {"rating": 5, "text": "Отличный зал.", "author": self.other.pk, "booking": foreign.pk}
+        response = self.client.post(url, payload, format="json")
+        self.assertEqual(response.status_code, status.HTTP_201_CREATED)
+        saved = Review.objects.get(pk=response.data["id"])
+        self.assertEqual(saved.author, self.user)
+        self.assertEqual(saved.booking, booking)
+
+        detail = self.client.get(reverse("booking-detail", args=[booking.pk]))
+        listing = self.client.get(self.bookings_url)
+        self.assertEqual(detail.data["review"], response.data)
+        self.assertEqual(listing.data["results"][0]["review"], response.data)
+        duplicate = self.client.post(url, {**payload, "rating": 1}, format="json")
+        self.assertEqual(duplicate.status_code, status.HTTP_409_CONFLICT)
+        self.assertEqual(Review.objects.filter(booking=booking).count(), 1)
+        saved.refresh_from_db()
+        self.assertEqual(saved.rating, 5)

@@ -57,7 +57,7 @@ export function useSubmit(action, { trackCooldown = false } = {}) {
   return { submit, clear, pending, errors, cooldown };
 }
 
-export function Field({ name, label, hint, errors = {}, options, ...props }) {
+export function Field({ name, label, hint, errors = {}, options, multiline, ...props }) {
   const error = errors[name]?.[0];
   const describedBy = [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(' ');
   const attributes = {
@@ -68,10 +68,12 @@ export function Field({ name, label, hint, errors = {}, options, ...props }) {
     'aria-describedby': describedBy || undefined,
   };
 
+  const Control = options ? 'select' : multiline ? 'textarea' : 'input';
+
   return (
     <div className="field">
       <label htmlFor={name}>{label}</label>
-      {options ? <select {...attributes}>{options}</select> : <input {...attributes} />}
+      <Control {...attributes}>{options}</Control>
       {error && <span id={`${name}-error`} className="field-error" role="alert">{error}</span>}
       {hint && <span id={`${name}-hint`} className="field-hint">{hint}</span>}
     </div>

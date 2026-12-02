@@ -7,7 +7,9 @@ import './style.css';
 
 function GuestOnly({ children }) {
   const { user } = useAuth();
-  return user ? <Navigate to="/profile" replace /> : children;
+  const { state } = useLocation();
+  const destination = /^\/profile(?:\/bookings\/\d+)?$/.test(state?.from) ? state.from : '/profile';
+  return user ? <Navigate to={destination} replace /> : children;
 }
 
 function PrivateProfile() {
@@ -35,6 +37,7 @@ function App() {
       <Route path="/login" element={<GuestOnly><LoginPage /></GuestOnly>} />
       <Route path="/reset-password" element={<GuestOnly><ResetPage /></GuestOnly>} />
       <Route path="/profile" element={<PrivateProfile />} />
+      <Route path="/profile/bookings/:bookingId" element={<PrivateProfile />} />
       <Route path="*" element={<Navigate to={user ? '/profile' : '/login'} replace />} />
     </Routes>
   );

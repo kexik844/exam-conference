@@ -186,6 +186,58 @@ test('навигация между формами и обе формы дост
   await expect(page.getByRole('heading', { name: 'Войти в кабинет' })).toBeVisible();
 });
 
+test('конфликт и сбой сети видны, заявку можно открыть и отменить', async ({ page }) => {
+  await signIn(page);
+  const room = page.getByLabel('Помещение');
+  const bookingDate = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().slice(0, 16);
+  const submit = page.getByRole('button', { name: 'Отправить заявку' });
+
+  async function fillBooking() {
+    await room.selectOption(await page.getByRole('option', { name: /Диалог/ }).getAttribute('value'));
+    await page.getByLabel('Дата и время').fill(bookingDate);
+    await page.getByLabel('Длительность, мин.').fill('90');
+  }
+
+  await fillBooking();
+  const failBooking = (route) => route.abort();
+  await page.route('**/api/bookings/', failBooking);
+  await submit.click();
+  await expect(page.getByText('Сервер недоступен. Повторите попытку.')).toBeVisible();
+  await page.unroute('**/api/bookings/', failBooking);
+  await submit.click();
+  await expect(page.getByText('Заявка отправлена.')).toBeVisible();
+  await fillBooking();
+  await submit.click();
+  await expect(page.getByText(/Помещение уже забронировано на это время/)).toBeVisible();
+
+  await page.getByRole('link', { name: /Диалог/ }).first().click();
+  await expect(page).toHaveURL(/\/profile\/bookings\/\d+$/);
+  await page.reload();
+  await expect(page.getByText('90 мин.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Отменить заявку' }).click();
+  await expect(page.getByText('Отменена', { exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отменить заявку' })).toHaveCount(0);
+  await page.getByRole('link', { name: '← Мои заявки' }).click();
+  await page.getByLabel('Статус').selectOption('cancelled');
+  await expect(page.getByRole('listitem')).toHaveCount(1);
+  await expect(page.getByRole('listitem')).toContainText('Диалог');
+});
+
+test('отзыв по завершённой заявке виден после отправки и перезагрузки', async ({ page }) => {
+  await signIn(page, 'demo_ilya');
+  await page.getByLabel('Статус').selectOption('completed');
+  await page.getByRole('link', { name: /Кама/ }).click();
+  await page.getByLabel('Оценка').selectOption('4');
+  await page.getByLabel('Отзыв', { exact: true }).fill('Помещение подошло для выступления.');
+  await page.getByRole('button', { name: 'Отправить отзыв' }).click();
+  await expect(page.getByText('Отзыв отправлен · 4/5')).toBeVisible();
+  await page.reload();
+  await expect(page.getByText('Отзыв оставлен · 4/5')).toBeVisible();
+  await expect(page.getByText('Помещение подошло для выступления.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0);
+});
+
 test('после пяти неудачных входов сервер блокирует форму и показывает отсчёт', async ({ page }) => {
   await page.goto('/login');
   await page.getByLabel('Логин').fill(demoUser.username);

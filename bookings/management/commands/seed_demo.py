@@ -73,17 +73,24 @@ class Command(BaseCommand):
                 status = Booking.Status.NEW
 
             user = guests[index % len(guests)]
-            booking, _ = Booking.objects.get_or_create(
-                user=user,
-                room=rooms[index % len(rooms)],
-                start_at=first_slot + timedelta(days=day_offset),
-                defaults={"payment_method": payments[index % len(payments)], "status": status},
-            )
-            if index == 0 and booking.status == Booking.Status.COMPLETED:
-                Review.objects.get_or_create(
-                    booking=booking,
-                    author=user,
-                    defaults={"rating": 5, "text": "Удобная аудитория для презентаций."},
+            room = rooms[index % len(rooms)]
+            start_at = first_slot + timedelta(days=day_offset)
+            booking = Booking.objects.filter(user=user, room=room, start_at=start_at).first()
+            if booking is None:
+                if Booking.objects.overlapping(room.pk, start_at, Booking.DEFAULT_DURATION).exists():
+                    continue
+                booking = Booking.objects.create(
+                    user=user, room=room, start_at=start_at,
+                    payment_method=payments[index % len(payments)], status=status,
+                )
+            if (
+                index == 0
+                and booking.status == Booking.Status.COMPLETED
+                and not booking.reviews.exists()
+            ):
+                Review.objects.create(
+                    booking=booking, author=user, rating=5,
+                    text="Удобная аудитория для презентаций.",
                 )
 
         self.stdout.write(self.style.SUCCESS("Демонстрационные данные готовы."))
