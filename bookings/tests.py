@@ -185,25 +185,13 @@ class ConferenceAPITests(APITestCase):
     def test_admin_status_update_is_visible_to_the_owner(self):
         admin = get_user_model().objects.create_superuser("dispatcher")
         booking = Booking.objects.get(user=self.user)
-        self.client.force_login(admin)
-        admin_url = reverse("admin:bookings_booking_change", args=[booking.pk])
-
-        response = self.client.post(
-            admin_url,
-            {
-                "room": self.room.pk,
-                "user": self.user.pk,
-                "start_at_0": "2027-12-10",
-                "start_at_1": "14:30:00",
-                "duration": "01:00:00",
-                "payment_method": booking.payment_method,
-                "status": Booking.Status.SCHEDULED,
-                "_save": "1",
-            },
+        self.client.force_authenticate(admin)
+        response = self.client.patch(
+            reverse("admin-booking-change-status", args=[booking.pk]),
+            {"status": Booking.Status.SCHEDULED}, format="json",
         )
-        self.assertEqual(response.status_code, status.HTTP_302_FOUND)
+        self.assertEqual(response.status_code, status.HTTP_200_OK)
 
-        self.client.logout()
         self.client.force_authenticate(self.user)
         response = self.client.get(reverse("booking-detail", args=[booking.pk]))
 

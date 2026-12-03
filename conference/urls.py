@@ -13,7 +13,7 @@ from accounts.views import (
     ResetRequestView,
     csrf_token,
 )
-from bookings.views import BookingViewSet, RoomViewSet
+from bookings.views import AdminBookingViewSet, BookingViewSet, RoomViewSet
 from .frontend import frontend_asset, frontend_page
 
 
@@ -23,11 +23,12 @@ class PublicAPIRootView(APIRootView):
 
 router = DefaultRouter()
 router.APIRootView = PublicAPIRootView
+router.register("admin/bookings", AdminBookingViewSet, basename="admin-booking")
 router.register("rooms", RoomViewSet, basename="room")
 router.register("bookings", BookingViewSet, basename="booking")
 
 urlpatterns = [
-    re_path(r"^(?:(?:register|login|profile(?:/bookings/[0-9]+)?|reset-password|rooms|bookings/[0-9]+)/?)?$", frontend_page, name="frontend"),
+    re_path(r"^(?:(?:admin/bookings|register|login|profile(?:/bookings/[0-9]+)?|reset-password|rooms|bookings/[0-9]+)/?)?$", frontend_page, name="frontend"),
     path("assets/<path:path>", frontend_asset),
     path("admin/", admin.site.urls),
     path("api/csrf/", csrf_token, name="csrf"),

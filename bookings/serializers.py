@@ -86,3 +86,42 @@ class BookingSerializer(serializers.ModelSerializer):
     def get_review(self, booking):
         reviews = booking.owner_reviews
         return ReviewSerializer(reviews[0]).data if reviews else None
+
+
+class AdminBookingSerializer(serializers.ModelSerializer):
+    room_name = serializers.CharField(source="room.name", read_only=True)
+    room_type = serializers.CharField(source="room.get_room_type_display", read_only=True)
+    room_capacity = serializers.IntegerField(source="room.capacity", read_only=True)
+    username = serializers.CharField(source="user.username", read_only=True)
+    full_name = serializers.SerializerMethodField()
+    phone = serializers.SerializerMethodField()
+    status_label = serializers.CharField(source="get_status_display", read_only=True)
+
+    class Meta:
+        model = Booking
+        fields = ("id", "room_name", "room_type", "room_capacity", "username", "full_name", "phone", "start_at", "status", "status_label", "created_at")
+
+    def get_full_name(self, obj):
+        return getattr(getattr(obj.user, "profile", None), "full_name", "")
+
+    def get_phone(self, obj):
+        return getattr(getattr(obj.user, "profile", None), "phone", "")
+
+
+class AdminBookingFilterSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Booking.Status.choices, required=False)
+    date = serializers.DateField(required=False)
+    search = serializers.CharField(required=False, allow_blank=True, max_length=150)
+
+
+class StatusChangeSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=Booking.Status.choices)
+
+
+class BulkStatusSerializer(StatusChangeSerializer):
+    ids = serializers.ListField(child=serializers.IntegerField(min_value=1), min_length=1, max_length=100, allow_empty=False)
+
+    def validate_ids(self, value):
+        if len(set(value)) != len(value):
+            raise serializers.ValidationError("Номера заявок не должны повторяться.")
+        return value

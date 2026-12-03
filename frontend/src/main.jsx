@@ -3,13 +3,14 @@ import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-route
 import { AuthProvider, useAuth } from './auth';
 import { LoginPage, RegisterPage, ResetPage } from './AuthPages';
 import { BookingDetailPage, ProfilePage, Portal } from './ProfilePage';
+import { AdminBookings } from './AdminBookings';
 import { RoomsPage } from './RoomsPage';
 import './style.css';
 
 function GuestOnly({ children }) {
   const { user } = useAuth();
   const { state } = useLocation();
-  const destination = /^\/(?:profile(?:\/bookings\/\d+)?|rooms|bookings\/\d+)\/?$/.test(state?.from)
+  const destination = /^\/(?:admin\/bookings|profile(?:\/bookings\/\d+)?|rooms|bookings\/\d+)\/?$/.test(state?.from)
     ? state.from : '/profile';
   return user ? <Navigate to={destination} replace /> : children;
 }
@@ -40,6 +41,7 @@ function App() {
       <Route path="/reset-password" element={<GuestOnly><ResetPage /></GuestOnly>} />
       <Route element={<PrivatePortal />}>
         <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/admin/bookings" element={<AdminBookings />} />
         <Route path="/rooms" element={<RoomsPage />} />
         <Route path="/bookings/:id" element={<BookingDetailPage />} />
         <Route path="/profile/bookings/:id" element={<BookingDetailPage />} />

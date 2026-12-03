@@ -22,7 +22,7 @@ export function Portal() {
             <NavLink to="/rooms">Помещения</NavLink>
           </nav>
           <div className="portal-actions">
-            {user.role === 'admin' && <a href="/admin/">Администрирование</a>}
+            {user.role === 'admin' && <NavLink to="/admin/bookings">Управление заявками</NavLink>}
             <form onSubmit={signOut.submit}>
               <button type="submit" className="button secondary" disabled={signOut.pending}>
                 {signOut.pending ? 'Выходим…' : 'Выйти'}

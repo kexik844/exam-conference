@@ -68,3 +68,7 @@ npm run test:e2e
 - [Форма регистрации](docs/screenshots/register.webp)
 - [Форма входа](docs/screenshots/login.webp)
 - [Модели бронирования и ER-схема](docs/design.md)
+
+## УП.05 № 9 — управление заявками
+
+После обновления проекта выполните `python manage.py migrate` и пересоберите фронтенд (`cd frontend`, `npm install`, `npm run build`). Войдите под администратором и откройте `/admin/bookings`. Подробности API, проверок и демонстрации находятся в [docs/practice-09.md](docs/practice-09.md).

@@ -136,3 +136,16 @@ class Review(models.Model):
 
     def __str__(self):
         return f"Отзыв №{self.pk} · {self.rating}/5"
+
+
+class BookingStatusHistory(models.Model):
+    booking = models.ForeignKey(Booking, on_delete=models.CASCADE, related_name="status_history")
+    old_status = models.CharField(max_length=16, choices=Booking.Status.choices)
+    new_status = models.CharField(max_length=16, choices=Booking.Status.choices)
+    changed_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-pk"]
+        verbose_name = "история статуса"
+        verbose_name_plural = "история статусов"
