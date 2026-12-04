@@ -29,6 +29,12 @@ class RoomViewSet(viewsets.ReadOnlyModelViewSet):
     queryset = Room.objects.filter(is_active=True)
     serializer_class = RoomSerializer
 
+    @action(detail=False, methods=["get"], url_path="options", url_name="options")
+    def options_list(self, request):
+        return Response({
+            "room_types": [{"value": value, "label": label} for value, label in Room.Type.choices],
+        })
+
     def get_queryset(self):
         rooms = super().get_queryset()
         if self.action != "list":

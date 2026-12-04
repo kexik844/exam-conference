@@ -46,9 +46,10 @@ function AuthLayout({ title, description, children }) {
 
 export function RegisterPage() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const form = useSubmit(async (values) => {
     const account = await api('/register/', { body: values });
-    navigate('/login', { state: { username: account.username, registered: true }, replace: true });
+    navigate('/login', { state: { ...state, username: account.username, registered: true }, replace: true });
   }, { trackCooldown: true });
 
   return (
@@ -70,7 +71,7 @@ export function RegisterPage() {
         </div>
         <SubmitButton pending={form.pending} blocked={form.cooldown > 0} busyLabel="Создаём аккаунт…">Зарегистрироваться</SubmitButton>
       </form>
-      <p className="auth-footer">Уже есть аккаунт? <Link to="/login">Войти</Link></p>
+      <p className="auth-footer">Уже есть аккаунт? <Link to="/login" state={state}>Войти</Link></p>
     </AuthLayout>
   );
 }
@@ -91,7 +92,7 @@ export function LoginPage() {
         <Link className="reset-link" to="/reset-password">Забыли пароль?</Link>
         <SubmitButton pending={form.pending} blocked={form.cooldown > 0} busyLabel="Выполняем вход…">Войти</SubmitButton>
       </form>
-      <p className="auth-footer">Впервые на портале? <Link to="/register">Зарегистрироваться</Link></p>
+      <p className="auth-footer">Впервые на портале? <Link to="/register" state={state}>Зарегистрироваться</Link></p>
     </AuthLayout>
   );
 }

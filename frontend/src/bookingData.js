@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
 
 const dateFormat = new Intl.DateTimeFormat('ru', {
   dateStyle: 'medium', timeZone: 'Europe/Moscow',
@@ -16,32 +15,20 @@ export const bookingDate = (value) => dateFormat.format(new Date(value));
 export const bookingTime = (value) => timeFormat.format(new Date(value));
 export const moscowInput = (date) => inputFormat.format(date).replace(' ', 'T');
 
-export async function listRooms() {
-  const rooms = [];
-  let page = 1;
-  let next = true;
-  while (next) {
-    const data = await api(`/rooms/?page=${page}`);
-    rooms.push(...data.results);
-    next = Boolean(data.next);
-    page += 1;
-  }
-  return rooms;
-}
-
 export function useResource(load) {
   const [revision, setRevision] = useState(0);
   const [response, setResponse] = useState(null);
 
   useEffect(() => {
-    let current = true;
-    load().then(
-      (data) => { if (current) setResponse({ load, revision, data }); },
-      (error) => { if (current) setResponse({ load, revision, error }); },
+    const controller = new AbortController();
+    if (!load) return undefined;
+    load(controller.signal).then(
+      (data) => { if (!controller.signal.aborted) setResponse({ load, revision, data }); },
+      (error) => { if (!controller.signal.aborted) setResponse({ load, revision, error }); },
     );
-    return () => { current = false; };
+    return () => controller.abort();
   }, [load, revision]);
 
   const result = response?.load === load && response.revision === revision ? response : null;
-  return { ...result, loading: !result, retry: () => setRevision((value) => value + 1) };
+  return { ...result, loading: Boolean(load) && !result, retry: () => setRevision((value) => value + 1) };
 }

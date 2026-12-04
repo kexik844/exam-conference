@@ -9,17 +9,18 @@ export class ApiError extends Error {
   }
 }
 
-export async function api(path, { body, token, csrfToken, method = body ? 'POST' : 'GET' } = {}) {
+export async function api(path, { body, token, csrfToken, signal, method = body ? 'POST' : 'GET' } = {}) {
   const headers = { Accept: 'application/json' };
   if (body) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
   if (csrfToken) headers['X-CSRFToken'] = csrfToken;
 
+  const timeout = AbortSignal.timeout(12000);
   const response = await fetch(`/api${path}`, {
     method,
     headers,
     credentials: 'same-origin',
-    signal: AbortSignal.timeout(12000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await response.json().catch(() => undefined);

@@ -28,7 +28,7 @@ router.register("rooms", RoomViewSet, basename="room")
 router.register("bookings", BookingViewSet, basename="booking")
 
 urlpatterns = [
-    re_path(r"^(?:(?:admin/bookings|register|login|profile(?:/bookings/[0-9]+)?|reset-password|rooms|bookings/[0-9]+)/?)?$", frontend_page, name="frontend"),
+    re_path(r"^(?:(?:admin/bookings|register|login|profile(?:/bookings/[0-9]+)?|reset-password|rooms(?:/[0-9]+/book)?|bookings/[0-9]+)/?)?$", frontend_page, name="frontend"),
     path("assets/<path:path>", frontend_asset),
     path("admin/", admin.site.urls),
     path("api/csrf/", csrf_token, name="csrf"),

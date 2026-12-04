@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Button, Input, Select } from './Ui';
+import { connectionError } from './PortalUi';
 
 export function useSubmit(action, { trackCooldown = false } = {}) {
   const lock = useRef(false);
+  const invalidField = useRef(null);
   const [pending, setPending] = useState(false);
   const [errors, setErrors] = useState({});
   const [retryAt, setRetryAt] = useState(0);
@@ -16,6 +19,11 @@ export function useSubmit(action, { trackCooldown = false } = {}) {
     }, 250);
     return () => clearInterval(timer);
   }, [retryAt]);
+
+  useEffect(() => {
+    invalidField.current?.focus();
+    invalidField.current = null;
+  }, [errors]);
 
   async function submit(event) {
     event.preventDefault();
@@ -37,12 +45,12 @@ export function useSubmit(action, { trackCooldown = false } = {}) {
       }
 
       const fields = error.fields || {};
-      const firstField = Object.keys(fields).find((key) => form.elements.namedItem(key));
+      const firstField = Array.from(form.elements).find(({ name }) => fields[name]?.length);
       setErrors(firstField ? fields : {
         ...fields,
-        detail: error.status ? error.message : 'Сервер недоступен. Повторите попытку.',
+        detail: error.status ? error.message : connectionError,
       });
-      if (firstField) form.elements.namedItem(firstField).focus();
+      if (firstField) invalidField.current = firstField;
     } finally {
       lock.current = false;
       setPending(false);
@@ -51,6 +59,7 @@ export function useSubmit(action, { trackCooldown = false } = {}) {
 
   function clear(event) {
     const name = event.target.name;
+    if (!name) return;
     setErrors(({ [name]: previousField, detail, ...other }) => other);
   }
 
@@ -58,11 +67,12 @@ export function useSubmit(action, { trackCooldown = false } = {}) {
 }
 
 export function Field({ name, label, hint, errors = {}, options, multiline, ...props }) {
+  const id = useId();
   const error = errors[name]?.[0];
-  const describedBy = [hint && `${name}-hint`, error && `${name}-error`].filter(Boolean).join(' ');
+  const describedBy = [hint && `${id}-hint`, error && `${id}-error`].filter(Boolean).join(' ');
   const attributes = {
     ...props,
-    id: name,
+    id,
     name,
     'aria-invalid': error ? true : undefined,
     'aria-describedby': describedBy || undefined,
@@ -70,15 +80,15 @@ export function Field({ name, label, hint, errors = {}, options, multiline, ...p
 
   return (
     <div className="field">
-      <label htmlFor={name}>{label}</label>
-      {options ? <select {...attributes}>{options}</select> : multiline ? <textarea {...attributes} /> : <input {...attributes} />}
-      {error && <span id={`${name}-error`} className="field-error" role="alert">{error}</span>}
-      {hint && <span id={`${name}-hint`} className="field-hint">{hint}</span>}
+      <label htmlFor={id}>{label}</label>
+      {options ? <Select {...attributes}>{options}</Select> : <Input {...attributes} multiline={multiline} />}
+      {error && <span id={`${id}-error`} className="field-error" role="alert">{error}</span>}
+      {hint && <span id={`${id}-hint`} className="field-hint">{hint}</span>}
     </div>
   );
 }
 
-export function FormError({ errors, cooldown = 0 }) {
+export function FormError({ errors = {}, message = errors.detail, cooldown = 0 }) {
   if (cooldown > 0) {
     return (
       <div className="notice error">
@@ -88,14 +98,14 @@ export function FormError({ errors, cooldown = 0 }) {
     );
   }
 
-  return errors.detail && <p className="notice error" role="alert">{errors.detail}</p>;
+  return message ? <p className="notice error" role="alert">{message}</p> : null;
 }
 
 export function SubmitButton({ pending, busyLabel, children, className = '', blocked = false }) {
   return (
-    <button className={`button primary ${className}`} type="submit" disabled={pending || blocked}>
+    <Button variant="primary" className={className} type="submit" disabled={pending || blocked}>
       {pending && <span className="spinner" aria-hidden="true" />}
       {pending ? busyLabel : children}
-    </button>
+    </Button>
   );
 }

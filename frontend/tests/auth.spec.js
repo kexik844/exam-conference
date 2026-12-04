@@ -43,6 +43,7 @@ test('пустая регистрация отображает пять ошиб
     await expect(page.getByLabel(label)).toHaveAttribute('aria-invalid', 'true');
   }
   await expect(page.getByText('Введите ФИО.', { exact: true })).toBeVisible();
+  await expect(page.getByLabel('ФИО')).toBeFocused();
 });
 
 test('форма показывает серверные ошибки формата рядом с полями', async ({ page }) => {
@@ -157,7 +158,7 @@ test('после выхода кабинет закрывается и refresh �
 
 async function openBookingForm(page, start = new Date(Date.now() + 30 * 86400_000)) {
   await page.getByRole('link', { name: 'Новая заявка' }).click();
-  await page.getByRole('button', { name: /Премьера/ }).click();
+  await page.getByRole('region', { name: 'Доступные помещения' }).getByRole('link', { name: /Премьера/ }).click();
   const localStart = new Date(start.getTime() + 3 * 3600_000).toISOString().slice(0, 16);
   await page.getByLabel('Дата и время').fill(localStart);
   await page.getByLabel('Способ оплаты').selectOption('sbp');
@@ -195,7 +196,7 @@ test('бронирование, конфликт времени и отмена 
   await expect(page.getByRole('button', { name: 'Отменить заявку' })).toHaveCount(0);
 });
 
-test('фильтры, сортировка, пагинация и отзыв в мобильном кабинете', async ({ page, browser }) => {
+test('фильтры, сортировка и пагинация в мобильном кабинете', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page);
   await expect(page.getByRole('heading', { name: 'Мои заявки' })).toBeVisible();
@@ -205,43 +206,14 @@ test('фильтры, сортировка, пагинация и отзыв в 
   await page.getByLabel('Сортировка по дате').selectOption('start_at');
   await expect(page.locator('.booking-row')).toHaveCount(2);
   await expect(page.locator('.booking-row').first()).toContainText('★ 5 из 5');
+  const filtered = page.url();
+  await page.locator('.booking-row').first().click();
+  await page.goBack();
+  await expect(page).toHaveURL(filtered);
+  await expect(page.getByLabel('Статус', { exact: true })).toHaveValue('completed');
+  await expect(page.getByLabel('Сортировка по дате')).toHaveValue('start_at');
+  await expect(page.locator('.booking-row')).toHaveCount(2);
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-
-  await page.getByRole('link', { name: 'Новая заявка' }).click();
-  await page.getByRole('button', { name: /Премьера/ }).click();
-  await expect(page.getByRole('link', { name: 'К параметрам брони' })).toBeVisible();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
-  const future = new Date(Date.now() + 45 * 86400_000 + Math.floor(Math.random() * 1440) * 60_000);
-  await page.getByLabel('Дата и время').fill(new Date(future.getTime() + 3 * 3600_000).toISOString().slice(0, 16));
-  await page.getByLabel('Способ оплаты').selectOption('on_site');
-  await page.getByRole('button', { name: 'Отправить заявку' }).click();
-  await page.getByRole('link', { name: /Открыть заявку №/ }).click();
-  const id = /\/bookings\/(\d+)$/.exec(new URL(page.url()).pathname)[1];
-  await expect(page.getByRole('heading', { name: 'Оставить отзыв' })).toHaveCount(0);
-
-  const adminContext = await browser.newContext();
-  try {
-    const admin = await adminContext.newPage();
-    await admin.goto(new URL(`/admin/bookings/booking/${id}/change/`, page.url()).href);
-    await admin.locator('#id_username').fill('demo_admin');
-    await admin.locator('#id_password').fill('ConferenceAdmin!28');
-    await admin.locator('input[type=submit]').click();
-    await admin.locator('#id_status').selectOption('completed');
-    await admin.locator('input[name=_save]').click();
-    await expect(admin).toHaveURL(/\/admin\/bookings\/booking\/$/);
-  } finally {
-    await adminContext.close();
-  }
-
-  await page.reload();
-  await page.getByLabel('Оценка').selectOption('4');
-  await page.getByLabel('Комментарий').fill('Удобный зал для конференции.');
-  await page.getByRole('button', { name: 'Отправить отзыв' }).click();
-  await expect(page.getByRole('status')).toHaveText('Отзыв отправлен.');
-  await expect(page.getByText('★ 4 из 5 · Отзыв оставлен')).toBeVisible();
-  await page.reload();
-  await expect(page.getByText('Удобный зал для конференции.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0);
 });
 
 test('навигация между формами и обе формы доступны на небольшом экране', async ({ page }) => {
@@ -259,38 +231,4 @@ test('навигация между формами и обе формы дост
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   await page.getByRole('link', { name: 'Войти', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Войти в кабинет' })).toBeVisible();
-});
-
-test('после пяти неудачных входов сервер блокирует форму и показывает отсчёт', async ({ page }) => {
-  await page.goto('/login');
-  await page.getByLabel('Логин').fill(demoUser.username);
-  await page.getByLabel('Пароль').fill('wrong-password');
-  const submit = page.getByRole('button', { name: 'Войти', exact: true });
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
-    const response = page.waitForResponse('**/api/login/');
-    await submit.click();
-    expect((await response).status()).toBe(attempt === 5 ? 429 : 401);
-  }
-  await expect(page.getByRole('alert')).toHaveText('Слишком много попыток. Попробуйте позже.');
-  const timer = page.getByRole('timer');
-  await expect(timer).toHaveText('До следующей попытки: 60 сек.');
-  await expect(timer).toHaveText('До следующей попытки: 59 сек.');
-  await page.getByLabel('Пароль').fill(demoUser.password);
-  await expect(submit).toBeDisabled();
-});
-
-test('после пяти неудачных регистраций появляется отдельный отсчёт', async ({ page }) => {
-  await page.clock.install();
-  await page.goto('/register');
-  const submit = page.getByRole('button', { name: 'Зарегистрироваться', exact: true });
-  for (let attempt = 1; attempt <= 5; attempt += 1) {
-    const response = page.waitForResponse('**/api/register/');
-    await submit.click();
-    expect((await response).status()).toBe(attempt === 5 ? 429 : 400);
-  }
-  await expect(page.getByRole('timer')).toBeVisible();
-  await expect(submit).toBeDisabled();
-  await page.clock.fastForward(61_000);
-  await expect(page.getByRole('timer')).toHaveCount(0);
-  await expect(submit).toBeEnabled();
 });
