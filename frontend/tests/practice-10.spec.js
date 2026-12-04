@@ -152,11 +152,20 @@ for (const viewport of widths) {
 
     await page.reload();
     await expect(page.getByRole('heading', { name: 'Оставить отзыв' })).toBeVisible();
+    const rating = page.getByRole('group', { name: 'Оценка' });
+    const firstStar = rating.getByRole('radio', { name: '1 из 5' });
+    expect(await firstStar.evaluate((input) => input.validity.valueMissing)).toBe(true);
+    await rating.getByRole('radio', { name: '3 из 5' }).click();
+    await expect(rating.getByRole('radio', { name: '3 из 5' })).toBeChecked();
+    await page.keyboard.press('ArrowRight');
+    await expect(rating.getByRole('radio', { name: '4 из 5' })).toBeChecked();
+    await page.keyboard.press('ArrowRight');
+    await expect(rating.getByRole('radio', { name: '5 из 5' })).toBeChecked();
     await checkScreen(page, viewport.width, 'review');
-    await page.getByLabel('Оценка').selectOption('5');
     await page.getByLabel('Комментарий').fill('Удобный зал, мероприятия прошли по расписанию.');
     await page.getByRole('button', { name: 'Отправить отзыв' }).click();
     await expect(page.getByText('Отзыв отправлен.')).toBeVisible();
+    await expect(page.getByText('★ 5 из 5 · Отзыв оставлен')).toBeVisible();
     await page.reload();
     await expect(page.getByText('Удобный зал, мероприятия прошли по расписанию.')).toBeVisible();
     await expect(page.getByRole('button', { name: 'Отправить отзыв' })).toHaveCount(0);

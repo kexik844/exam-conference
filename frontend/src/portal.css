@@ -175,6 +175,19 @@
 .event-facts div { padding: 12px; border-radius: 8px; background: #f5f4ed; }
 .event-facts dd { font-weight: 650; }
 .detail-card > .danger-button, .cancel-form, .review-card form, .review-text { margin-top: 18px; }
+.rating-field { min-width: 0; border: 0; padding: 0; margin: 0; }
+.rating-field legend { margin-bottom: 6px; padding: 0; color: var(--ink); font-size: 14px; font-weight: 670; }
+.rating-options { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 5px; max-width: 265px; }
+.rating-option { position: relative; display: grid; place-items: center; min-height: 48px; border-radius: 8px; }
+.rating-option input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.rating-option:focus-within { outline: 2px solid #6b892b; outline-offset: 2px; }
+.rating-star { font-size: 32px; line-height: 1; color: #80622d; }
+.rating-star::before { content: "☆"; }
+.rating-option.filled .rating-star::before { content: "★"; }
+.rating-option.filled { background: #f7eed9; }
+@media (hover: hover) {
+  .rating-option:hover { background: #efe3c4; }
+}
 .review-text { color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; white-space: pre-wrap; }
 .danger-button { background: #f9ece6; color: #8d3b2e; border-color: #eed8cf; }
 .danger-button:hover:not(:disabled) { background: #f5e1da; }

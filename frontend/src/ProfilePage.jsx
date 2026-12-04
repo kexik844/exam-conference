@@ -1,4 +1,4 @@
-import { useCallback, useLayoutEffect, useState } from 'react';
+import { useCallback, useId, useLayoutEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigationType, useParams } from 'react-router-dom';
 import { Brand } from './AuthPages';
 import { useAuth } from './auth';
@@ -6,7 +6,7 @@ import { bookingDate, bookingTime, useResource } from './bookingData';
 import { Field, FormError, SubmitButton, useSubmit } from './forms';
 import { BackLink, CalendarIcon, ResourceFeedback } from './PortalUi';
 import { useListQuery, usePageFallback } from './listQuery';
-import { Button, EmptyState, Pagination, StatusBadge } from './Ui';
+import { Button, EmptyState, Input, Pagination, StatusBadge } from './Ui';
 import './portal.css';
 
 export function Portal() {
@@ -152,17 +152,34 @@ export function ProfilePage() {
   );
 }
 
+function StarRating({ error }) {
+  const [rating, setRating] = useState(0);
+  const errorId = useId();
+
+  return (
+    <fieldset className="rating-field">
+      <legend>Оценка</legend>
+      <div className="rating-options">
+        {[1, 2, 3, 4, 5].map((value) => (
+          <label key={value} className={value <= rating ? 'rating-option filled' : 'rating-option'}>
+            <Input type="radio" name="rating" value={value} checked={value === rating}
+              onChange={() => setRating(value)} aria-label={`${value} из 5`}
+              aria-invalid={error ? true : undefined} aria-describedby={error ? errorId : undefined} required />
+            <span className="rating-star" aria-hidden="true" />
+          </label>
+        ))}
+      </div>
+      {error && <span id={errorId} className="field-error" role="alert">{error}</span>}
+    </fieldset>
+  );
+}
+
 function ReviewForm({ onSend }) {
   const form = useSubmit(onSend);
   return (
     <form className="stack" onSubmit={form.submit} onChange={form.clear} aria-busy={form.pending}>
       <FormError errors={form.errors} />
-      <Field name="rating" label="Оценка" errors={form.errors} required defaultValue="" options={
-        <>
-          <option value="" disabled>Выберите оценку от 1 до 5</option>
-          {[5, 4, 3, 2, 1].map((rating) => <option key={rating} value={rating}>{rating} из 5</option>)}
-        </>
-      } />
+      <StarRating error={form.errors.rating?.[0]} />
       <Field name="text" label="Комментарий" errors={form.errors} multiline rows={4} maxLength={2000}
         placeholder="Расскажите, как прошло мероприятие" required />
       <SubmitButton pending={form.pending} busyLabel="Отправляем отзыв…">Отправить отзыв</SubmitButton>
